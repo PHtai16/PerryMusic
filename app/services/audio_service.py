@@ -1,5 +1,5 @@
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import asyncio
 import re
 
@@ -44,37 +44,142 @@ class YtdlLogger:
         logger.error("yt-dlp: %s", msg)
 
 
+AUDIO_FORMAT_SELECTOR: str = "bestaudio[protocol^=http][acodec!=none]/bestaudio[ext=mp3]/bestaudio/best"
+MAX_PLAYLIST_ITEMS: int = 150
+DEFAULT_PLACEHOLDER_THUMB: str = "https://via.placeholder.com/150?text=Trống"
+
 YDL_OPTS: dict[str, Any] = {
-    "format": "bestaudio[protocol^=http]/bestaudio[ext=mp3]/bestaudio/best",
+    "format": AUDIO_FORMAT_SELECTOR,
     "noplaylist": True,
     "playlist_items": "1",
     "quiet": True,
     "skip_download": True,
     "remote_components": ["ejs:github"],
-    "socket_timeout": 10,
+    "socket_timeout": 15,
     "geo_bypass": True,
     "logger": YtdlLogger(),
-    "extractor_args": {
-        "youtube": {
-            "player_client": ["android", "web"],
-        }
-    },
 }
 
 
 YDL_PLAYLIST_OPTS: dict[str, Any] = {
-    "format": "bestaudio/best",
+    "format": AUDIO_FORMAT_SELECTOR,
     "noplaylist": False,
+    "playlistend": MAX_PLAYLIST_ITEMS,
     "quiet": True,
     "skip_download": True,
-    "extract_flat": True,
+    "extract_flat": "in_playlist",
     "remote_components": ["ejs:github"],
-    "socket_timeout": 10,
+    "socket_timeout": 15,
+    "geo_bypass": True,
     "logger": YtdlLogger(),
 }
 
 DIRECT_AUDIO_REGEX = re.compile(r"\.(mp3|m4a|aac|flac|ogg|wav)(\?.*)?$", re.IGNORECASE)
 
+
+def _is_youtube_source(source_url: str, info: dict[str, Any] | None = None) -> bool:
+    """Checks whether a URL or yt-dlp info dictionary belongs to YouTube."""
+    if info:
+        extractor_key = str(info.get("ie_key") or info.get("extractor_key") or info.get("extractor") or "").lower()
+        if "youtube" in extractor_key:
+            return True
+    host = (urlparse(source_url).hostname or "").lower()
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+
+
+def _extract_stream_url(info: dict[str, Any]) -> str | None:
+    """Extracts a playable media stream URL from a yt-dlp info dictionary."""
+    direct_url = info.get("url")
+    if isinstance(direct_url, str) and direct_url.startswith(("http://", "https://")):
+        return direct_url
+
+    requested_formats = info.get("requested_formats")
+    if isinstance(requested_formats, list):
+        for fmt in requested_formats:
+            if isinstance(fmt, dict) and fmt.get("acodec") not in (None, "none"):
+                fmt_url = fmt.get("url")
+                if isinstance(fmt_url, str) and fmt_url.startswith(("http://", "https://")):
+                    return fmt_url
+        for fmt in requested_formats:
+            if isinstance(fmt, dict):
+                fmt_url = fmt.get("url")
+                if isinstance(fmt_url, str) and fmt_url.startswith(("http://", "https://")):
+                    return fmt_url
+
+    return None
+
+
+def _build_stream_payload(info: dict[str, Any]) -> dict[str, Any]:
+    """Converts a yt-dlp track info dict into the internal cached stream payload."""
+    stream_url = _extract_stream_url(info)
+    if not stream_url:
+        raise ValueError("Không tìm thấy luồng âm thanh khả dụng từ liên kết này.")
+
+    return {
+        "audio_url": stream_url,
+        "title": info.get("title", "Unknown Title"),
+        "thumbnail": info.get("thumbnail") or DEFAULT_PLACEHOLDER_THUMB,
+        "http_headers": info.get("http_headers", {}),
+        "duration": info.get("duration"),
+        "ext": info.get("ext"),
+    }
+
+
+def _materialize_entries(raw_entries: Any) -> list[dict[str, Any]]:
+    """Safely converts a yt-dlp entries list or generator into a list of dicts."""
+    if raw_entries is None:
+        return []
+    return [entry for entry in raw_entries if isinstance(entry, dict)]
+
+
+def _resolve_entry_url(
+    entry: dict[str, Any],
+    source_url: str,
+    parent_info: dict[str, Any] | None = None,
+) -> str | None:
+    """Resolves a playable webpage URL for a playlist entry without mislabeling non-YouTube IDs."""
+    for candidate in (entry.get("webpage_url"), entry.get("url")):
+        if isinstance(candidate, str) and candidate.startswith(("http://", "https://")):
+            return candidate
+
+    entry_id = entry.get("id") or entry.get("url")
+    if isinstance(entry_id, str) and entry_id.strip():
+        if _is_youtube_source(source_url, entry) or _is_youtube_source(source_url, parent_info):
+            return f"https://www.youtube.com/watch?v={entry_id.strip()}"
+
+    return None
+
+
+def _extract_entry_thumbnail(entry: dict[str, Any]) -> str:
+    """Extracts the best thumbnail URL available on a playlist entry."""
+    thumbnails = entry.get("thumbnails")
+    if isinstance(thumbnails, list) and thumbnails:
+        last_thumb = thumbnails[-1]
+        if isinstance(last_thumb, dict) and last_thumb.get("url"):
+            return last_thumb["url"]
+    if entry.get("thumbnail"):
+        return entry["thumbnail"]
+    return DEFAULT_PLACEHOLDER_THUMB
+
+
+def _normalize_playlist_tracks(
+    entries: list[dict[str, Any]],
+    source_url: str,
+    parent_info: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Builds normalized track dictionaries from yt-dlp playlist entries."""
+    tracks: list[dict[str, Any]] = []
+    for entry in entries:
+        v_url = _resolve_entry_url(entry, source_url, parent_info)
+        if not v_url:
+            continue
+        tracks.append({
+            "title": entry.get("title", "Unknown"),
+            "url": v_url,
+            "thumbnail": _extract_entry_thumbnail(entry),
+            "duration": entry.get("duration"),
+        })
+    return tracks
 
 
 class AudioService:
@@ -131,20 +236,15 @@ class AudioService:
         """
         with yt_dlp.YoutubeDL(YDL_OPTS) as ydl:
             info = ydl.extract_info(target, download=False)
-            if "entries" in info and info["entries"]:
-                info = info["entries"][0]
+            if not isinstance(info, dict):
+                raise ValueError("Không thể trích xuất thông tin âm thanh từ liên kết này.")
+            if "entries" in info:
+                entries = _materialize_entries(info.get("entries"))
+                if not entries:
+                    raise ValueError("Không tìm thấy bản ghi âm thanh phù hợp.")
+                info = entries[0]
 
-            return {
-                "audio_url": info["url"],
-                "title": info.get("title", "Unknown Title"),
-                "thumbnail": info.get(
-                    "thumbnail", "https://via.placeholder.com/150?text=Trống"
-                ),
-                "http_headers": info.get("http_headers", {}),
-                "duration": info.get("duration"),
-                "ext": info.get("ext"),
-            }
-
+            return _build_stream_payload(info)
 
     async def extract_audio_info(self, url: str, force_refresh: bool = False) -> dict[str, Any]:
         """Extracts audio info for any supported platform (YouTube, Spotify, SoundCloud, Bandcamp, Direct).
@@ -180,17 +280,24 @@ class AudioService:
             return info
 
         if is_spotify_url(url):
-            parsed = parse_spotify_url_type_and_id(url)
-            if parsed and parsed[0] == "track":
-                meta = await spotify_service.get_track_metadata(url)
-                search_query = f"ytsearch1:{meta.title} audio"
-                logger.info("Resolving Spotify track '%s' via '%s'", meta.title, search_query)
-                stream_info = await asyncio.to_thread(self._extract_ydl, search_query)
-                stream_info["title"] = meta.title
-                if meta.thumbnail:
-                    stream_info["thumbnail"] = meta.thumbnail
-                self.set_cached(url, stream_info)
-                return stream_info
+            canonical_url = await spotify_service.resolve_canonical_url(url)
+            parsed = parse_spotify_url_type_and_id(canonical_url)
+            if not parsed:
+                raise ValueError("Liên kết Spotify này không phải bài hát, album hoặc playlist được hỗ trợ.")
+            if parsed[0] != "track":
+                raise ValueError("Liên kết Spotify này là album hoặc playlist, không phải bài hát đơn lẻ.")
+
+            meta = await spotify_service.get_track_metadata(canonical_url)
+            search_query = f"ytsearch1:{meta.title} audio"
+            logger.info("Resolving Spotify track '%s' via '%s'", meta.title, search_query)
+            stream_info = await asyncio.to_thread(self._extract_ydl, search_query)
+            stream_info["title"] = meta.title
+            if meta.thumbnail:
+                stream_info["thumbnail"] = meta.thumbnail
+            self.set_cached(url, stream_info)
+            if canonical_url != url:
+                self.set_cached(canonical_url, stream_info)
+            return stream_info
 
         info = await asyncio.to_thread(self._extract_ydl, url)
         self.set_cached(url, info)
@@ -207,39 +314,25 @@ class AudioService:
         """
         with yt_dlp.YoutubeDL(YDL_PLAYLIST_OPTS) as ydl:
             info = ydl.extract_info(url, download=False)
-            entries = info.get("entries", [])
-            tracks: list[dict[str, Any]] = []
-            for entry in entries:
-                if entry is None:
-                    continue
-                v_url = entry.get("url") or entry.get("webpage_url") or entry.get("id", "")
-                if not v_url.startswith("http"):
-                    v_url = f"https://www.youtube.com/watch?v={v_url}"
-                thumb = "https://via.placeholder.com/150?text=Trống"
-                if entry.get("thumbnails"):
-                    thumb = entry["thumbnails"][-1].get("url", thumb)
-                elif entry.get("thumbnail"):
-                    thumb = entry["thumbnail"]
-
-                tracks.append({
-                    "title": entry.get("title", "Unknown"),
-                    "url": v_url,
-                    "thumbnail": thumb,
-                    "duration": entry.get("duration"),
-                })
-            return tracks
+            if not isinstance(info, dict):
+                return []
+            entries = _materialize_entries(info.get("entries"))
+            return _normalize_playlist_tracks(entries, url, info)
 
     def _extract_flat_info(self, url: str) -> dict[str, Any]:
-        """Extracts flat metadata for a URL without downloading media streams.
+        """Extracts metadata for a URL, staying flat inside playlists.
 
         Args:
             url: Target URL.
 
         Returns:
-            yt-dlp info dictionary with top-level entries.
+            yt-dlp info dictionary with top-level metadata or entries.
         """
         with yt_dlp.YoutubeDL(YDL_PLAYLIST_OPTS) as ydl:
-            return ydl.extract_info(url, download=False)
+            info = ydl.extract_info(url, download=False)
+            if not isinstance(info, dict):
+                raise ValueError("Không thể phân tích thông tin từ liên kết này.")
+            return info
 
     async def extract_playlist_info(self, url: str) -> PlaylistResponse:
         """Extracts tracklist from a playlist or album URL.
@@ -258,7 +351,8 @@ class AudioService:
         url = validate_public_http_url(url)
 
         if is_spotify_url(url):
-            return await spotify_service.get_playlist_or_album(url)
+            canonical_url = await spotify_service.resolve_canonical_url(url)
+            return await spotify_service.get_playlist_or_album(canonical_url)
 
         tracks_raw = await asyncio.to_thread(self._extract_ydl_playlist, url)
         if not tracks_raw:
@@ -305,9 +399,12 @@ class AudioService:
             }
 
         if is_spotify_url(url):
-            parsed = parse_spotify_url_type_and_id(url)
-            if parsed and parsed[0] in ("album", "playlist"):
-                playlist = await spotify_service.get_playlist_or_album(url)
+            canonical_url = await spotify_service.resolve_canonical_url(url)
+            parsed = parse_spotify_url_type_and_id(canonical_url)
+            if not parsed:
+                raise ValueError("Liên kết Spotify này không phải bài hát, album hoặc playlist được hỗ trợ.")
+            if parsed[0] in ("album", "playlist"):
+                playlist = await spotify_service.get_playlist_or_album(canonical_url)
                 return {
                     "status": "success",
                     "type": "playlist",
@@ -315,8 +412,8 @@ class AudioService:
                     "thumbnail": playlist.thumbnail,
                     "tracks": [t.model_dump() for t in playlist.tracks],
                 }
-            info = await self.extract_audio_info(url)
-            stream_url = f"/api/stream?url={quote(url, safe='')}"
+            info = await self.extract_audio_info(canonical_url)
+            stream_url = f"/api/stream?url={quote(canonical_url, safe='')}"
             return {
                 "status": "success",
                 "type": "track",
@@ -327,28 +424,12 @@ class AudioService:
             }
 
         flat_info = await asyncio.to_thread(self._extract_flat_info, url)
-        entries = flat_info.get("entries")
+        entries = _materialize_entries(flat_info.get("entries"))
 
-        if entries and len(entries) > 1:
-            tracks: list[dict[str, Any]] = []
-            for entry in entries:
-                if entry is None:
-                    continue
-                v_url = entry.get("url") or entry.get("webpage_url") or entry.get("id", "")
-                if not v_url.startswith("http"):
-                    v_url = f"https://www.youtube.com/watch?v={v_url}"
-                thumb = "https://via.placeholder.com/150?text=Trống"
-                if entry.get("thumbnails"):
-                    thumb = entry["thumbnails"][-1].get("url", thumb)
-                elif entry.get("thumbnail"):
-                    thumb = entry["thumbnail"]
-
-                tracks.append({
-                    "title": entry.get("title", "Unknown"),
-                    "url": v_url,
-                    "thumbnail": thumb,
-                    "duration": entry.get("duration"),
-                })
+        if len(entries) > 1:
+            tracks = _normalize_playlist_tracks(entries, url, flat_info)
+            if not tracks:
+                raise ValueError("Playlist trống hoặc không có liên kết bài hát hợp lệ.")
 
             cover = None
             if flat_info.get("thumbnails"):
@@ -367,14 +448,17 @@ class AudioService:
             }
 
         target_url = url
-        if entries and len(entries) == 1:
-            first = entries[0]
-            if first:
-                v_url = first.get("url") or first.get("webpage_url")
-                if v_url and v_url.startswith("http"):
-                    target_url = v_url
+        if len(entries) == 1:
+            resolved_single = _resolve_entry_url(entries[0], url, flat_info)
+            if resolved_single:
+                target_url = validate_public_http_url(resolved_single)
+            info = await self.extract_audio_info(target_url)
+        elif _extract_stream_url(flat_info):
+            info = _build_stream_payload(flat_info)
+            self.set_cached(target_url, info)
+        else:
+            info = await self.extract_audio_info(target_url)
 
-        info = await self.extract_audio_info(target_url)
         stream_url = f"/api/stream?url={quote(target_url, safe='')}"
         return {
             "status": "success",

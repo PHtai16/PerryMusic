@@ -19,6 +19,7 @@ CONTENT_SECURITY_POLICY: str = (
     "font-src 'self' https://fonts.gstatic.com; "
     "img-src 'self' data: https:; "
     "media-src 'self' blob: https:; "
+    "worker-src 'self' blob:; "
     "connect-src 'self' ws: wss:; "
     "object-src 'none'; "
     "base-uri 'self'; "

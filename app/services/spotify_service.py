@@ -1,8 +1,8 @@
 """Spotify metadata scraper and resolver service."""
 
-from urllib.parse import urlparse
 import json
 import re
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -10,7 +10,17 @@ from app.core.logging import logger
 from app.core.security import validate_public_http_url
 from app.models.audio import AudioTrack, PlaylistResponse
 
-SPOTIFY_DOMAINS: set[str] = {"open.spotify.com", "spotify.link", "spotify.com"}
+SPOTIFY_DOMAINS: set[str] = {"open.spotify.com", "spotify.link", "spotify.com", "spoti.fi"}
+SPOTIFY_SHORT_DOMAINS: set[str] = {"spotify.link", "spoti.fi"}
+REDIRECT_STATUS_CODES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+MAX_SPOTIFY_REDIRECTS: int = 5
+BROWSER_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    )
+}
 
 
 def is_spotify_url(url: str) -> bool:
@@ -57,6 +67,50 @@ class SpotifyService:
         """
         self.timeout = timeout_seconds
 
+    async def resolve_canonical_url(self, url: str) -> str:
+        """Expands shortened Spotify links into canonical open.spotify.com URLs.
+
+        Args:
+            url: Raw Spotify URL (full or shortened).
+
+        Returns:
+            Canonical Spotify URL containing entity type and ID.
+
+        Raises:
+            ValueError: If URL is unsafe or cannot be expanded to a supported entity.
+            httpx.HTTPError: If redirect lookup fails over network.
+        """
+        current_url = validate_public_http_url(url)
+        if parse_spotify_url_type_and_id(current_url) is not None:
+            return current_url
+
+        parsed_host = (urlparse(current_url).hostname or "").lower().rstrip(".")
+        if parsed_host not in SPOTIFY_SHORT_DOMAINS:
+            return current_url
+
+        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=False) as client:
+            for _ in range(MAX_SPOTIFY_REDIRECTS + 1):
+                validated_hop = validate_public_http_url(current_url, require_dns=True)
+                resp = await client.get(validated_hop, headers=BROWSER_HEADERS)
+                if resp.status_code in REDIRECT_STATUS_CODES:
+                    location = resp.headers.get("location")
+                    if not location:
+                        break
+                    current_url = urljoin(validated_hop, location)
+                    if parse_spotify_url_type_and_id(current_url) is not None:
+                        return validate_public_http_url(current_url)
+                    continue
+
+                canonical_match = re.search(
+                    r"https://open\.spotify\.com/(?:intl-[a-z-]+/)?(track|album|playlist)/([a-zA-Z0-9]+)",
+                    resp.text,
+                )
+                if canonical_match:
+                    return canonical_match.group(0)
+                break
+
+        return validate_public_http_url(current_url)
+
     async def _fetch_embed_html(self, entity_type: str, entity_id: str) -> str:
         """Fetches the embed page HTML for the Spotify resource.
 
@@ -71,15 +125,8 @@ class SpotifyService:
             httpx.HTTPError: If network or HTTP status failure occurs.
         """
         embed_url = f"https://open.spotify.com/embed/{entity_type}/{entity_id}"
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/120.0.0.0 Safari/537.36"
-            )
-        }
         async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
-            resp = await client.get(embed_url, headers=headers)
+            resp = await client.get(embed_url, headers=BROWSER_HEADERS)
             resp.raise_for_status()
             return resp.text
 
@@ -95,15 +142,26 @@ class SpotifyService:
         Raises:
             ValueError: If __NEXT_DATA__ cannot be located or parsed.
         """
-        start = html.find('{"props"')
-        if start == -1:
-            raise ValueError("Không tìm thấy dữ liệu __NEXT_DATA__ trên Spotify embed.")
-        end = html.find("</script>", start)
-        if end == -1:
-            raise ValueError("Cấu trúc thẻ script Spotify embed không hợp lệ.")
+        script_match = re.search(
+            r'<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        if script_match:
+            json_str = script_match.group(1).strip()
+        else:
+            start = html.find('{"props"')
+            if start == -1:
+                raise ValueError("Không tìm thấy dữ liệu __NEXT_DATA__ trên Spotify embed.")
+            end = html.find("</script>", start)
+            if end == -1:
+                raise ValueError("Cấu trúc thẻ script Spotify embed không hợp lệ.")
+            json_str = html[start:end].strip()
 
-        json_str = html[start:end]
-        return json.loads(json_str)
+        try:
+            return json.loads(json_str)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Không thể giải mã dữ liệu metadata từ Spotify.") from exc
 
     async def get_track_metadata(self, url: str) -> AudioTrack:
         """Retrieves metadata for a single Spotify track.
@@ -117,8 +175,8 @@ class SpotifyService:
         Raises:
             ValueError: If URL is invalid or metadata extraction fails.
         """
-        url = validate_public_http_url(url)
-        parsed = parse_spotify_url_type_and_id(url)
+        canonical_url = await self.resolve_canonical_url(url)
+        parsed = parse_spotify_url_type_and_id(canonical_url)
         if not parsed or parsed[0] != "track":
             raise ValueError("URL không phải là một Spotify track hợp lệ.")
 
@@ -126,7 +184,11 @@ class SpotifyService:
         html = await self._fetch_embed_html(entity_type, entity_id)
         data = self._extract_next_data(html)
 
-        entity = data["props"]["pageProps"]["state"]["data"]["entity"]
+        try:
+            entity = data["props"]["pageProps"]["state"]["data"]["entity"]
+        except (KeyError, TypeError) as exc:
+            raise ValueError("Spotify không trả về thông tin bài hát hợp lệ.") from exc
+
         title = entity.get("title") or entity.get("name", "Unknown Track")
 
         artists = entity.get("artists", [])
@@ -143,7 +205,7 @@ class SpotifyService:
 
         return AudioTrack(
             title=full_title,
-            url=url,
+            url=canonical_url,
             thumbnail=thumbnail,
             artist=artist_name or None,
             duration=duration_sec,
@@ -161,8 +223,8 @@ class SpotifyService:
         Raises:
             ValueError: If extraction or parsing fails.
         """
-        url = validate_public_http_url(url)
-        parsed = parse_spotify_url_type_and_id(url)
+        canonical_url = await self.resolve_canonical_url(url)
+        parsed = parse_spotify_url_type_and_id(canonical_url)
         if not parsed or parsed[0] not in ("album", "playlist"):
             raise ValueError("URL không phải là một Spotify album hoặc playlist hợp lệ.")
 
@@ -170,7 +232,11 @@ class SpotifyService:
         html = await self._fetch_embed_html(entity_type, entity_id)
         data = self._extract_next_data(html)
 
-        entity = data["props"]["pageProps"]["state"]["data"]["entity"]
+        try:
+            entity = data["props"]["pageProps"]["state"]["data"]["entity"]
+        except (KeyError, TypeError) as exc:
+            raise ValueError("Spotify không trả về danh sách bài hát hợp lệ.") from exc
+
         playlist_title = entity.get("name", "Spotify Collection")
         images = entity.get("visualIdentity", {}).get("image", [])
         cover_thumbnail = images[0].get("url") if images else "https://via.placeholder.com/150?text=Spotify"
@@ -182,7 +248,7 @@ class SpotifyService:
             t_title = item.get("title", "Unknown")
             t_artist = item.get("subtitle", "")
             t_uri = item.get("uri", "")
-            t_url = f"https://open.spotify.com/track/{t_uri.split(':')[-1]}" if t_uri else url
+            t_url = f"https://open.spotify.com/track/{t_uri.split(':')[-1]}" if t_uri else canonical_url
             display_title = f"{t_artist} - {t_title}" if t_artist else t_title
             dur_ms = item.get("duration", 0)
 

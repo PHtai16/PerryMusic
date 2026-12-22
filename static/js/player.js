@@ -236,6 +236,20 @@ function detectSource(url) {
     return { name: "Music", icon: "music_note", colorClass: "text-blue-500" };
 }
 
+function normalizeInputUrl(rawInput) {
+    if (typeof rawInput !== 'string') return '';
+    const trimmed = rawInput.trim();
+    if (!trimmed) return '';
+    const embeddedMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+    if (embeddedMatch) {
+        return embeddedMatch[0].replace(/[),.;]+$/, '');
+    }
+    if (/^(?:www\.)?(?:(?:music\.|m\.)?youtube\.com|youtu\.be|(?:open\.)?spotify\.com|spotify\.link|spoti\.fi|(?:m\.)?soundcloud\.com|[\w-]+\.bandcamp\.com)\//i.test(trimmed)) {
+        return `https://${trimmed}`;
+    }
+    return trimmed;
+}
+
 function isSafeHttpUrl(rawUrl) {
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
     try {
@@ -727,7 +741,7 @@ let resolverAbortController = null;
 async function processLink(playImmediately) {
     cancelPendingPasteAction();
     const inputEl = document.getElementById('yt-link');
-    let url = inputEl ? inputEl.value.trim() : '';
+    let url = normalizeInputUrl(inputEl ? inputEl.value : '');
     if (url === "Đang xử lý...") return;
 
     if (!url) {
@@ -2386,10 +2400,9 @@ function patchRemoteControls() {
     window.jumpToTrack = (idx) => remoteCmd('jumpToTrack', { index: idx });
     window.removeFromQueue = (idx) => remoteCmd('removeFromQueue', { index: idx });
 
-    // Override link processing for remote
     window.triggerPlayNow = () => {
         const inputEl = document.getElementById('yt-link');
-        const url = inputEl ? inputEl.value.trim() : '';
+        const url = normalizeInputUrl(inputEl ? inputEl.value : '');
         if (url) {
             remoteAddLink(url, true);
             if (inputEl) inputEl.value = '';
@@ -2397,7 +2410,7 @@ function patchRemoteControls() {
     };
     window.triggerAddToQueue = () => {
         const inputEl = document.getElementById('yt-link');
-        const url = inputEl ? inputEl.value.trim() : '';
+        const url = normalizeInputUrl(inputEl ? inputEl.value : '');
         if (url) {
             remoteAddLink(url, false);
             if (inputEl) inputEl.value = '';
@@ -2405,7 +2418,7 @@ function patchRemoteControls() {
     };
     window.processLink = (playImm) => {
         const inputEl = document.getElementById('yt-link');
-        const url = inputEl ? inputEl.value.trim() : '';
+        const url = normalizeInputUrl(inputEl ? inputEl.value : '');
         if (url) {
             remoteAddLink(url, playImm);
             if (inputEl) inputEl.value = '';
