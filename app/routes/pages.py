@@ -27,6 +27,23 @@ async def home(request: Request) -> HTMLResponse:
     return response
 
 
+@router.get("/remote", response_class=HTMLResponse)
+async def remote_control(request: Request) -> HTMLResponse:
+    """Renders the mobile-optimized remote controller interface.
+
+    Args:
+        request: FastAPI HTTP request.
+
+    Returns:
+        HTMLResponse rendering remote.html.
+    """
+    response = templates.TemplateResponse(request=request, name="remote.html")
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+
+
 @router.get("/favicon.ico", include_in_schema=False)
 async def favicon() -> Response:
     """Handles browser favicon requests with 204 No Content to prevent 404 logs.

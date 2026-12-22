@@ -12,7 +12,7 @@ for /f "tokens=5" %%a in ('netstat -aon ^| findstr :6868 ^| findstr LISTENING') 
 :: Thêm Deno vào PATH để yt-dlp dùng giải mã YouTube
 set "PATH=%USERPROFILE%\.deno\bin;%PATH%"
 call .\.venv\Scripts\activate
-uvicorn main:app --port 6868
+uvicorn main:app --host 0.0.0.0 --port 6868
 
 :: Don dep lai cong khi ket thuc
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :6868 ^| findstr LISTENING') do (

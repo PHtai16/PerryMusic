@@ -1614,14 +1614,22 @@ function clearQueue() {
 
 // ================= SEEKING & AUDIO EVENTS =================
 function setSeekPosition(e) {
-    if (!audioPlayer.src || !audioPlayer.duration) return 0;
+    const activeDuration = _myRole === 'remote' ? _remoteDuration : audioPlayer.duration;
+    if (!activeDuration) return 0;
     const rect = progressContainer.getBoundingClientRect();
     let pos = (e.clientX - rect.left) / rect.width;
     return Math.max(0, Math.min(1, pos));
 }
 
+let _remoteDuration = 0;
+let _hostListenersBound = false;
+let _connectedRemotesCount = 0;
+let _lastUnmutedVolume = 1;
+let _cachedRemoteUrl = '';
+
 progressContainer.addEventListener('pointerdown', (e) => {
-    if (!audioPlayer.src || !audioPlayer.duration) return;
+    const canSeek = _myRole === 'remote' ? _remoteDuration > 0 : Boolean(audioPlayer.src && audioPlayer.duration);
+    if (!canSeek) return;
     isDraggingProgress = true;
     progressBar.style.transition = 'none';
     progressBar.style.width = (setSeekPosition(e) * 100) + '%';
@@ -1727,8 +1735,92 @@ function closeBgModal() {
 }
 
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeBgModal();
+    if (e.key === 'Escape') {
+        closeBgModal();
+        closeRemoteModal();
+    }
 });
+
+function renderRemoteInfoModal(data) {
+    const pinEl = document.getElementById('remote-pin-display');
+    const urlEl = document.getElementById('remote-url-text');
+    const qrBox = document.getElementById('remote-qr-box');
+    const countEl = document.getElementById('remote-connected-count');
+
+    _cachedRemoteUrl = data.remote_url || '';
+    if (pinEl) pinEl.textContent = data.pin || '----';
+    if (urlEl) urlEl.textContent = `http://${data.lan_ip}:${data.port}/remote`;
+    if (countEl) countEl.textContent = String(data.connected_remotes || 0);
+
+    if (qrBox && data.qr_svg) {
+        qrBox.replaceChildren();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(data.qr_svg, 'image/svg+xml');
+        const svgEl = doc.documentElement;
+        if (svgEl && svgEl.tagName.toLowerCase() === 'svg') {
+            svgEl.setAttribute('class', 'w-full h-full');
+            qrBox.append(document.importNode(svgEl, true));
+        }
+    }
+}
+
+async function loadRemoteInfo() {
+    try {
+        const res = await fetch('/api/remote/info');
+        const data = await res.json();
+        if (res.ok && data.status === 'success') {
+            renderRemoteInfoModal(data);
+        } else {
+            showToast(data.message || 'Chỉ mở mã QR được trên máy chủ cục bộ', 'lock', true);
+        }
+    } catch {
+        showToast('Không lấy được mã QR kết nối', 'error', true);
+    }
+}
+
+async function rotateRemotePin() {
+    try {
+        const res = await fetch('/api/remote/rotate-pin', { method: 'POST' });
+        const data = await res.json();
+        if (res.ok && data.status === 'success') {
+            renderRemoteInfoModal(data);
+            showToast(`Đã đổi mã PIN mới: ${data.pin}`);
+        } else {
+            showToast(data.message || 'Không thể đổi mã PIN', 'error', true);
+        }
+    } catch {
+        showToast('Lỗi khi đổi mã PIN', 'error', true);
+    }
+}
+
+async function copyRemoteUrl() {
+    if (!_cachedRemoteUrl) return;
+    try {
+        await navigator.clipboard.writeText(_cachedRemoteUrl);
+        showToast('Đã sao chép link điều khiển từ xa');
+    } catch {
+        showToast(_cachedRemoteUrl);
+    }
+}
+
+function openRemoteModal() {
+    const modal = document.getElementById('remote-modal');
+    if (!modal) return;
+    modal.classList.remove('opacity-0', 'pointer-events-none');
+    modal.classList.add('opacity-100', 'pointer-events-auto');
+    modal.firstElementChild.classList.remove('scale-95');
+    modal.firstElementChild.classList.add('scale-100');
+    loadRemoteInfo();
+}
+
+function closeRemoteModal() {
+    const modal = document.getElementById('remote-modal');
+    if (!modal) return;
+    modal.classList.add('opacity-0', 'pointer-events-none');
+    modal.classList.remove('opacity-100', 'pointer-events-auto');
+    modal.firstElementChild.classList.add('scale-95');
+    modal.firstElementChild.classList.remove('scale-100');
+}
 
 function showBgStatus(message, isError = false) {
     const msgEl = document.getElementById('bg-status-msg');
@@ -1905,7 +1997,9 @@ function connectSync() {
     if (_ws && _ws.readyState <= WebSocket.OPEN) return;
 
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${location.host}/ws/sync`;
+    const isLocalHost = ['127.0.0.1', 'localhost', '::1'].includes(location.hostname);
+    const query = isLocalHost ? '?role=host' : '';
+    const wsUrl = `${protocol}//${location.host}/ws/sync${query}`;
 
     try {
         _ws = new WebSocket(wsUrl);
@@ -1927,7 +2021,17 @@ function connectSync() {
         switch (data.type) {
             case 'role_assigned':
                 _myRole = data.payload.role;
+                if (typeof data.payload.connectedRemotes === 'number') {
+                    _connectedRemotesCount = data.payload.connectedRemotes;
+                }
                 applyRole(_myRole);
+                break;
+            case 'remote_count':
+                _connectedRemotesCount = Number(data.payload && data.payload.count) || 0;
+                updateRoleBadge(_myRole);
+                const countEl = document.getElementById('remote-connected-count');
+                if (countEl) countEl.textContent = String(_connectedRemotesCount);
+                if (_myRole === 'host') broadcastState();
                 break;
             case 'state_sync':
                 if (_myRole === 'remote') applyRemoteState(data.payload);
@@ -1941,7 +2045,6 @@ function connectSync() {
             case 'host_disconnected':
                 if (_myRole === 'remote') {
                     showToast('Máy chủ đã ngắt kết nối', 'cloud_off', true);
-                    // Try to become host on reconnect
                     setTimeout(() => { if (_ws) _ws.close(); connectSync(); }, 1000);
                 }
                 break;
@@ -1951,10 +2054,14 @@ function connectSync() {
         }
     };
 
-    _ws.onclose = () => {
+    _ws.onclose = (event) => {
         console.log('[Sync] Disconnected');
         _myRole = null;
         updateRoleBadge(null);
+        if (event && event.code === 4001) {
+            location.href = '/remote';
+            return;
+        }
         scheduleReconnect();
     };
 
@@ -1982,15 +2089,17 @@ function applyRole(role) {
     updateRoleBadge(role);
 
     if (role === 'host') {
-        // Host: start broadcasting state periodically
         if (_syncInterval) clearInterval(_syncInterval);
         _syncInterval = setInterval(broadcastState, 500);
-        // Also broadcast on key events
-        audioPlayer.addEventListener('play', broadcastState);
-        audioPlayer.addEventListener('pause', broadcastState);
-        audioPlayer.addEventListener('ended', broadcastState);
-        audioPlayer.addEventListener('seeked', broadcastState);
-        audioPlayer.addEventListener('volumechange', broadcastState);
+        if (!_hostListenersBound) {
+            _hostListenersBound = true;
+            audioPlayer.addEventListener('play', broadcastState);
+            audioPlayer.addEventListener('pause', broadcastState);
+            audioPlayer.addEventListener('ended', broadcastState);
+            audioPlayer.addEventListener('seeked', broadcastState);
+            audioPlayer.addEventListener('volumechange', broadcastState);
+        }
+        broadcastState();
     } else if (role === 'remote') {
         // Remote: mute local audio, override control functions
         audioPlayer.muted = true;
@@ -2012,6 +2121,7 @@ function broadcastState() {
                 yt_url: playlist[currentIndex].yt_url,
             } : null,
             volume: audioPlayer.volume,
+            isMuted: audioPlayer.muted || audioPlayer.volume === 0,
             progress: (audioPlayer.duration > 0) ? (audioPlayer.currentTime / audioPlayer.duration) : 0,
             duration: audioPlayer.duration || 0,
             currentTime: audioPlayer.currentTime || 0,
@@ -2066,8 +2176,8 @@ function applyRemoteState(state) {
     isPlaying = state.isPlaying;
     playStatusIcon.innerText = state.isPlaying ? 'play_arrow' : 'pause';
 
-    // Progress bar
-    if (state.duration > 0) {
+    _remoteDuration = Number(state.duration) || 0;
+    if (state.duration > 0 && !isDraggingProgress) {
         progressBar.style.width = (state.progress * 100) + '%';
     }
 
@@ -2317,17 +2427,57 @@ function remoteAddLink(url, playImmediately) {
     sendSync({ type: 'add_link', payload: { url, playImmediately } });
 }
 
+function setAbsoluteVolume(targetVol) {
+    const clamped = Math.max(0, Math.min(1, Number(targetVol)));
+    if (!Number.isFinite(clamped)) return;
+    audioPlayer.muted = clamped === 0;
+    audioPlayer.volume = clamped;
+    if (clamped > 0) {
+        _lastUnmutedVolume = clamped;
+    }
+    if (volDisplay) volDisplay.innerText = `VOL: ${Math.round(clamped * 100)}%`;
+}
+
+function toggleMuteVolume() {
+    if (audioPlayer.muted || audioPlayer.volume === 0) {
+        const restored = _lastUnmutedVolume > 0 ? _lastUnmutedVolume : 0.7;
+        audioPlayer.muted = false;
+        audioPlayer.volume = restored;
+        if (volDisplay) volDisplay.innerText = `VOL: ${Math.round(restored * 100)}%`;
+    } else {
+        _lastUnmutedVolume = audioPlayer.volume;
+        audioPlayer.muted = true;
+        if (volDisplay) volDisplay.innerText = 'VOL: 0%';
+    }
+}
+
 function executeCommand(payload) {
-    // Host receives a command from a remote and executes it locally
     const action = payload.action;
     switch (action) {
         case 'togglePlay': togglePlay(); break;
         case 'nextSong': nextSong(); break;
         case 'prevSong': prevSong(); break;
-        case 'changeVolume': changeVolume(payload.amount || 0); break;
+        case 'changeVolume':
+            audioPlayer.muted = false;
+            changeVolume(payload.amount || 0);
+            if (audioPlayer.volume > 0) _lastUnmutedVolume = audioPlayer.volume;
+            break;
+        case 'setVolume':
+            setAbsoluteVolume(payload.volume);
+            break;
+        case 'toggleMute':
+            toggleMuteVolume();
+            break;
         case 'seek':
-            if (audioPlayer.duration > 0) {
-                audioPlayer.currentTime = payload.position * audioPlayer.duration;
+            if (audioPlayer.duration > 0 && typeof payload.position === 'number') {
+                const pos = Math.max(0, Math.min(1, payload.position));
+                audioPlayer.currentTime = pos * audioPlayer.duration;
+            }
+            break;
+        case 'seekDelta':
+            if (audioPlayer.duration > 0 && typeof payload.delta === 'number') {
+                const nextTime = Math.max(0, Math.min(audioPlayer.duration, audioPlayer.currentTime + payload.delta));
+                audioPlayer.currentTime = nextTime;
             }
             break;
         case 'toggleLoop': toggleLoop(); break;
@@ -2342,7 +2492,6 @@ function executeCommand(payload) {
             if (typeof payload.index === 'number') removeFromQueue(payload.index);
             break;
     }
-    // Broadcast updated state immediately
     broadcastState();
 }
 
@@ -2456,11 +2605,20 @@ function updateRoleBadge(role) {
 
     badge.classList.remove('hidden');
     if (role === 'host') {
-        badge.className = 'fixed bottom-4 left-4 z-50 px-3 py-1.5 rounded-full text-[11px] font-black flex items-center gap-1.5 shadow-lg bg-blue-600 text-white';
-        badge.innerHTML = '<span class="material-symbols-outlined text-[14px]">computer</span> Host';
+        badge.className = 'fixed bottom-4 left-4 z-50 px-3 py-1.5 rounded-full text-[11px] font-black flex items-center gap-1.5 shadow-lg bg-blue-600 text-white cursor-pointer';
+        badge.onclick = () => openRemoteModal();
+        const suffix = _connectedRemotesCount > 0 ? ` · ${_connectedRemotesCount} đt` : '';
+        badge.replaceChildren(
+            createMaterialIcon('computer', 'text-[14px]'),
+            document.createTextNode(`Host${suffix}`)
+        );
     } else {
         badge.className = 'fixed bottom-4 left-4 z-50 px-3 py-1.5 rounded-full text-[11px] font-black flex items-center gap-1.5 shadow-lg bg-emerald-600 text-white';
-        badge.innerHTML = '<span class="material-symbols-outlined text-[14px]">cast_connected</span> Remote';
+        badge.onclick = null;
+        badge.replaceChildren(
+            createMaterialIcon('cast_connected', 'text-[14px]'),
+            document.createTextNode('Remote')
+        );
     }
 }
 

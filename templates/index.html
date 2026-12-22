@@ -33,6 +33,9 @@
 
     <!-- Top Right Action Buttons -->
     <div class="fixed top-8 right-8 z-50 flex gap-3 fs-transition top-right-btns">
+        <button id="btn-open-remote" onclick="openRemoteModal()" class="w-12 h-12 rounded-full flex items-center justify-center hover:scale-105 transition shadow-md icon-btn" title="Điều khiển từ xa trên điện thoại (QR + PIN)">
+            <span class="material-symbols-outlined text-[24px]">qr_code_2</span>
+        </button>
         <button onclick="openBgModal()" class="w-12 h-12 rounded-full flex items-center justify-center hover:scale-105 transition shadow-md icon-btn" title="Cài đặt hình nền (JPEG, PNG, GIF)">
             <span class="material-symbols-outlined text-[24px]">wallpaper</span>
         </button>
@@ -106,6 +109,46 @@
                     <span>Sáng rõ ảnh</span>
                     <span>Tối / Dễ nhìn chữ</span>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="remote-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm opacity-0 pointer-events-none transition-all duration-300" onclick="if(event.target === this) closeRemoteModal()">
+        <div class="glass-panel w-full max-w-md p-6 rounded-3xl shadow-2xl transition-all transform scale-95 border border-white/20 flex flex-col gap-5 mx-4">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-500 text-[24px]">smartphone</span>
+                    <h3 class="text-base font-black tracking-wide text-slate-800 dark:text-white uppercase">Điều Khiển Trên Điện Thoại</h3>
+                </div>
+                <button onclick="closeRemoteModal()" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white transition">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+
+            <div class="flex flex-col items-center gap-3">
+                <div id="remote-qr-box" class="w-48 h-48 rounded-2xl bg-white p-3 shadow-inner flex items-center justify-center border border-slate-200"></div>
+                <p class="text-xs font-bold sub-text text-center">Quét mã QR bằng điện thoại cùng Wi-Fi để điều khiển bật/tắt, tua bài và âm lượng</p>
+            </div>
+
+            <div class="flex items-center justify-between p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                <div class="flex flex-col">
+                    <span class="text-[10px] font-black uppercase tracking-wider sub-text">Mã PIN 4 số</span>
+                    <span id="remote-pin-display" class="text-2xl font-black font-mono tracking-[0.25em] text-blue-600 dark:text-blue-400">----</span>
+                </div>
+                <button onclick="rotateRemotePin()" class="px-3.5 py-2 rounded-full text-xs font-black bg-blue-600 text-white hover:bg-blue-700 transition flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[15px]">refresh</span>
+                    <span>Đổi PIN</span>
+                </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span id="remote-url-text" class="font-mono font-bold truncate sub-text">http://127.0.0.1:6868/remote</span>
+                <button onclick="copyRemoteUrl()" class="px-3 py-1.5 rounded-full bg-slate-200 dark:bg-slate-700 font-black hover:opacity-85 transition flex-shrink-0">Sao chép</button>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] font-bold sub-text pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
+                <span>Thiết bị đang kết nối:</span>
+                <span id="remote-connected-count" class="text-emerald-600 dark:text-emerald-400 font-black">0</span>
             </div>
         </div>
     </div>
@@ -317,6 +360,6 @@
     <audio id="audio-player"></audio>
 
     <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js" integrity="sha384-V5ruNBgmYcC3SJRUQeNykAAAgde5gOFq/Hu0CZj7bygDP0yRIhkvX8+w0u/7mRvr" crossorigin="anonymous"></script>
-    <script src="/static/js/player.js?v=20261222_linkfix"></script>
+    <script src="/static/js/player.js?v=20261222_remote"></script>
 </body>
 </html>

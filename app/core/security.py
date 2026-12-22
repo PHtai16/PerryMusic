@@ -142,6 +142,28 @@ def is_local_client(client_host: str | None) -> bool:
     return addr.is_loopback
 
 
+def is_remote_network_client(client_host: str | None) -> bool:
+    """Determines whether a client host is a non-loopback network IP address.
+
+    Args:
+        client_host: Remote client host string from FastAPI Request or WebSocket.
+
+    Returns:
+        True when client_host is a valid IP address outside loopback ranges.
+    """
+    if not client_host:
+        return False
+
+    try:
+        addr = ip_address(client_host.strip())
+    except ValueError:
+        return False
+
+    if getattr(addr, "ipv4_mapped", None) is not None:
+        addr = addr.ipv4_mapped
+    return not addr.is_loopback
+
+
 def is_same_origin_websocket(origin: str | None, host: str | None) -> bool:
     """Validates that a browser WebSocket Origin matches the server Host header.
 

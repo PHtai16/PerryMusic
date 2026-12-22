@@ -184,6 +184,7 @@ def test_websocket_origin_validation_and_command_filtering() -> None:
         assert ws_host.receive_json()["payload"]["role"] == "host"
         with client.websocket_connect("/ws/sync") as ws_remote:
             assert ws_remote.receive_json()["payload"]["role"] == "remote"
+            assert ws_host.receive_json()["type"] == "remote_count"
             ws_remote.send_json({"type": "command", "payload": {"action": "evalEvil"}})
             ws_remote.send_json({"type": "add_link", "payload": {"url": "http://127.0.0.1/a.mp3"}})
             ws_remote.send_json({"type": "command", "payload": {"action": "togglePlay"}})
