@@ -1988,10 +1988,12 @@ async function refreshBgStatus() {
 
 // ================= WEBSOCKET REMOTE CONTROL SYNC =================
 let _ws = null;
-let _myRole = null; // 'host' or 'remote'
+let _myRole = null;
 let _syncInterval = null;
 let _reconnectTimer = null;
-const _WS_RECONNECT_DELAY = 2000;
+const _WS_RECONNECT_BASE_DELAY = 2000;
+const _WS_RECONNECT_MAX_DELAY = 15000;
+let _wsReconnectDelay = _WS_RECONNECT_BASE_DELAY;
 
 function connectSync() {
     if (_ws && _ws.readyState <= WebSocket.OPEN) return;
@@ -2011,6 +2013,7 @@ function connectSync() {
 
     _ws.onopen = () => {
         console.log('[Sync] Connected');
+        _wsReconnectDelay = _WS_RECONNECT_BASE_DELAY;
         if (_reconnectTimer) { clearTimeout(_reconnectTimer); _reconnectTimer = null; }
     };
 
@@ -2072,10 +2075,12 @@ function connectSync() {
 
 function scheduleReconnect() {
     if (_reconnectTimer) return;
+    const delay = _wsReconnectDelay;
+    _wsReconnectDelay = Math.min(_WS_RECONNECT_MAX_DELAY, _wsReconnectDelay * 2);
     _reconnectTimer = setTimeout(() => {
         _reconnectTimer = null;
         connectSync();
-    }, _WS_RECONNECT_DELAY);
+    }, delay);
 }
 
 function sendSync(msg) {

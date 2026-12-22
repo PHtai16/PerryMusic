@@ -1,8 +1,12 @@
 """Perry's Music Player FastAPI application initialization."""
 
+import asyncio
+from contextlib import asynccontextmanager
+import sys
+from typing import Any, AsyncIterator, Awaitable, Callable
+
 from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
-from typing import Awaitable, Callable
 
 from app.config import STATIC_DIR
 from app.core.logging import logger
@@ -27,6 +31,37 @@ CONTENT_SECURITY_POLICY: str = (
 )
 
 
+def install_windows_loop_exception_handler(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Suppresses harmless WinError 10054 reset tracebacks on Windows ProactorEventLoop."""
+    if sys.platform != "win32":
+        return
+
+    target_loop = loop or asyncio.get_running_loop()
+    previous_handler = target_loop.get_exception_handler()
+
+    def _handle_loop_exception(
+        current_loop: asyncio.AbstractEventLoop,
+        context: dict[str, Any],
+    ) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, ConnectionResetError) and getattr(exc, "winerror", None) == 10054:
+            logger.debug("Bỏ qua lỗi ngắt socket client trên Windows (WinError 10054).")
+            return
+        if previous_handler is not None:
+            previous_handler(current_loop, context)
+        else:
+            current_loop.default_exception_handler(context)
+
+    target_loop.set_exception_handler(_handle_loop_exception)
+
+
+@asynccontextmanager
+async def _app_lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    """Configures runtime event loop guards during application startup."""
+    install_windows_loop_exception_handler()
+    yield
+
+
 def create_app() -> FastAPI:
     """Factory function to build and configure the FastAPI application.
 
@@ -37,6 +72,7 @@ def create_app() -> FastAPI:
         title="Perry's Music Player",
         description="Portal music player supporting multi-source streaming and sleek iPod UI.",
         version="2.0.0",
+        lifespan=_app_lifespan,
     )
 
     @application.middleware("http")
@@ -70,4 +106,4 @@ def create_app() -> FastAPI:
 
 app = create_app()
 
-__all__ = ["app", "create_app"]
+__all__ = ["app", "create_app", "install_windows_loop_exception_handler"]

@@ -1,12 +1,13 @@
 """Tests for mobile remote page, 4-digit PIN pairing, QR API, and WebSocket commands."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+import sys
 
 import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app import app
+from app import app, install_windows_loop_exception_handler
 from app.routes import sync as sync_route
 from app.routes.sync import WS_UNAUTHORIZED_CODE, manager as sync_manager
 
@@ -132,3 +133,24 @@ def test_remote_pin_rate_limit_blocks_brute_force() -> None:
         assert sync_manager.verify_pin("0000", "192.168.1.99") is False
     assert sync_manager.verify_pin("1234", "192.168.1.99") is False
     assert sync_manager.verify_pin("1234", "192.168.1.100") is True
+
+
+def test_windows_loop_handler_suppresses_only_winerror_10054() -> None:
+    """Verifies WinError 10054 is ignored while other loop exceptions still propagate."""
+    fake_loop = MagicMock()
+    fallback = MagicMock()
+    fake_loop.get_exception_handler.return_value = fallback
+
+    with patch.object(sys, "platform", "win32"):
+        install_windows_loop_exception_handler(fake_loop)
+
+    installed = fake_loop.set_exception_handler.call_args[0][0]
+
+    reset_exc = ConnectionResetError("closed")
+    reset_exc.winerror = 10054
+    installed(fake_loop, {"exception": reset_exc})
+    fallback.assert_not_called()
+
+    other_exc = RuntimeError("unexpected")
+    installed(fake_loop, {"exception": other_exc})
+    fallback.assert_called_once_with(fake_loop, {"exception": other_exc})

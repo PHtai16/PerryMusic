@@ -58,6 +58,6 @@ if __name__ == "__main__":
     print(f"  └─ Network: http://{lan_ip}:6868\n")
     threading.Thread(target=open_browser, daemon=True).start()
     try:
-        uvicorn.run("app:app", host="0.0.0.0", port=6868, reload=True)
+        uvicorn.run("app:app", host="0.0.0.0", port=6868, reload=True, ws="websockets")
     finally:
         free_port(6868)
