@@ -363,23 +363,57 @@ document.getElementById('btn-remote-voldown').addEventListener('click', () => se
 document.getElementById('btn-remote-volup').addEventListener('click', () => sendCommand('changeVolume', { amount: 0.1 }));
 document.getElementById('btn-remote-clearqueue').addEventListener('click', () => sendCommand('clearQueue'));
 
-seekInput.addEventListener('pointerdown', () => {
-    isDraggingSeek = true;
-});
-seekInput.addEventListener('input', () => {
-    isDraggingSeek = true;
-    const frac = Number(seekInput.value) / 1000;
-    timeCurEl.textContent = formatSeconds(frac * latestDuration);
-});
-seekInput.addEventListener('change', () => {
+let lastSeekSendAt = 0;
+
+function commitSeek() {
     const frac = Math.max(0, Math.min(1, Number(seekInput.value) / 1000));
     isDraggingSeek = false;
     sendCommand('seek', { position: frac });
+}
+
+function commitVolume() {
+    const pct = Math.max(0, Math.min(100, Number(volumeInput.value)));
+    isDraggingVolume = false;
+    volText.textContent = `${pct}%`;
+    sendCommand('setVolume', { volume: pct / 100 });
+}
+
+seekInput.addEventListener('pointerdown', () => {
+    isDraggingSeek = true;
+});
+seekInput.addEventListener('touchstart', () => {
+    isDraggingSeek = true;
+}, { passive: true });
+seekInput.addEventListener('input', () => {
+    isDraggingSeek = true;
+    const frac = Math.max(0, Math.min(1, Number(seekInput.value) / 1000));
+    timeCurEl.textContent = formatSeconds(frac * latestDuration);
+    const now = Date.now();
+    if (now - lastSeekSendAt >= 120) {
+        lastSeekSendAt = now;
+        sendCommand('seek', { position: frac });
+    }
+});
+seekInput.addEventListener('change', commitSeek);
+seekInput.addEventListener('pointerup', () => {
+    if (isDraggingSeek) commitSeek();
+});
+seekInput.addEventListener('touchend', () => {
+    if (isDraggingSeek) commitSeek();
+});
+seekInput.addEventListener('pointercancel', () => {
+    isDraggingSeek = false;
+});
+seekInput.addEventListener('touchcancel', () => {
+    isDraggingSeek = false;
 });
 
 volumeInput.addEventListener('pointerdown', () => {
     isDraggingVolume = true;
 });
+volumeInput.addEventListener('touchstart', () => {
+    isDraggingVolume = true;
+}, { passive: true });
 volumeInput.addEventListener('input', () => {
     isDraggingVolume = true;
     const pct = Math.max(0, Math.min(100, Number(volumeInput.value)));
@@ -390,11 +424,18 @@ volumeInput.addEventListener('input', () => {
         sendCommand('setVolume', { volume: pct / 100 });
     }
 });
-volumeInput.addEventListener('change', () => {
-    const pct = Math.max(0, Math.min(100, Number(volumeInput.value)));
+volumeInput.addEventListener('change', commitVolume);
+volumeInput.addEventListener('pointerup', () => {
+    if (isDraggingVolume) commitVolume();
+});
+volumeInput.addEventListener('touchend', () => {
+    if (isDraggingVolume) commitVolume();
+});
+volumeInput.addEventListener('pointercancel', () => {
     isDraggingVolume = false;
-    volText.textContent = `${pct}%`;
-    sendCommand('setVolume', { volume: pct / 100 });
+});
+volumeInput.addEventListener('touchcancel', () => {
+    isDraggingVolume = false;
 });
 
 document.getElementById('btn-remote-playlink').addEventListener('click', () => {

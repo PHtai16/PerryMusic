@@ -148,11 +148,24 @@ class ConnectionManager:
     """Manages WebSocket connections, PIN authentication, and state sync."""
 
     def __init__(self) -> None:
-        self.host: WebSocket | None = None
+        self.hosts: list[WebSocket] = []
         self.remotes: list[WebSocket] = []
         self._last_state: dict[str, Any] = {}
         self.pin: str = self._generate_pin()
         self._pin_failures: dict[str, deque[float]] = {}
+
+    @property
+    def host(self) -> WebSocket | None:
+        """Returns the currently active host WebSocket, if any."""
+        return self.hosts[-1] if self.hosts else None
+
+    @host.setter
+    def host(self, value: WebSocket | None) -> None:
+        """Sets or clears the active host list for compatibility."""
+        if value is None:
+            self.hosts.clear()
+        else:
+            self.hosts = [value]
 
     @staticmethod
     def _generate_pin() -> str:
@@ -200,14 +213,24 @@ class ConnectionManager:
 
     @property
     def host_connected(self) -> bool:
-        """Check if a host is currently connected."""
-        return self.host is not None
+        """Check if at least one host is currently connected."""
+        return len(self.hosts) > 0
+
+    def promote_host(self, ws: WebSocket) -> None:
+        """Marks an active host WebSocket as the primary command recipient."""
+        if ws in self.hosts:
+            self.hosts.remove(ws)
+        self.hosts.append(ws)
 
     async def connect_host(self, ws: WebSocket) -> None:
-        """Register a WebSocket as the host."""
+        """Register a WebSocket as an active host."""
         await ws.accept()
-        self.host = ws
-        logger.info("Host connected from %s", ws.client.host if ws.client else "unknown")
+        self.promote_host(ws)
+        logger.info(
+            "Host connected from %s (active hosts: %d)",
+            ws.client.host if ws.client else "unknown",
+            len(self.hosts),
+        )
 
     async def connect_remote(self, ws: WebSocket) -> None:
         """Register a WebSocket as a remote controller."""
@@ -226,27 +249,42 @@ class ConnectionManager:
 
     def disconnect(self, ws: WebSocket) -> None:
         """Remove a disconnected WebSocket."""
-        if ws is self.host:
-            self.host = None
-            logger.info("Host disconnected")
+        if ws in self.hosts:
+            self.hosts.remove(ws)
+            logger.info("Host disconnected (remaining hosts: %d)", len(self.hosts))
         elif ws in self.remotes:
             self.remotes.remove(ws)
             logger.info("Remote disconnected (remaining: %d)", len(self.remotes))
 
     async def notify_host_remote_count(self) -> None:
-        """Sends the current number of connected remotes to the host."""
-        await self.send_to_host({
+        """Sends the current number of connected remotes to all connected hosts."""
+        message = {
             "type": "remote_count",
             "payload": {"count": len(self.remotes)},
-        })
-
-    async def send_to_host(self, message: dict[str, Any]) -> None:
-        """Forward a command from a remote to the host."""
-        if self.host:
+        }
+        stale: list[WebSocket] = []
+        for host_ws in list(self.hosts):
             try:
-                await self.host.send_json(message)
+                await host_ws.send_json(message)
             except Exception:
-                logger.warning("Failed to send command to host")
+                stale.append(host_ws)
+        for ws in stale:
+            if ws in self.hosts:
+                self.hosts.remove(ws)
+
+    async def send_to_host(self, message: dict[str, Any]) -> bool:
+        """Forward a command from a remote to the active host, pruning stale sockets."""
+        while self.hosts:
+            target = self.hosts[-1]
+            try:
+                await target.send_json(message)
+                return True
+            except Exception:
+                logger.warning("Host socket không phản hồi, đang thử host dự phòng.")
+                if target in self.hosts:
+                    self.hosts.remove(target)
+        logger.warning("Không có máy chủ trình phát nào đang mở để nhận lệnh: %s", message.get("type"))
+        return False
 
     async def broadcast_to_remotes(self, message: dict[str, Any]) -> None:
         """Broadcast a state update from the host to all remotes."""
@@ -254,7 +292,7 @@ class ConnectionManager:
             self._last_state = message.get("payload", {})
 
         stale: list[WebSocket] = []
-        for remote in self.remotes:
+        for remote in list(self.remotes):
             try:
                 await remote.send_json(message)
             except Exception:
@@ -264,10 +302,10 @@ class ConnectionManager:
                 self.remotes.remove(ws)
 
     async def broadcast_to_all(self, message: dict[str, Any]) -> None:
-        """Broadcast a message to host and all remotes."""
-        if self.host:
+        """Broadcast a message to hosts and all remotes."""
+        for host_ws in list(self.hosts):
             try:
-                await self.host.send_json(message)
+                await host_ws.send_json(message)
             except Exception:
                 logger.debug("Failed to broadcast message to host")
         await self.broadcast_to_remotes(message)
@@ -385,13 +423,21 @@ async def websocket_sync(ws: WebSocket) -> None:
             payload = message.payload
 
             if role == ClientRole.HOST:
-                if msg_type in ("state_sync", "toast"):
+                if msg_type == "state_sync":
+                    manager.promote_host(ws)
+                    await manager.broadcast_to_remotes(message.model_dump())
+                elif msg_type == "toast":
                     await manager.broadcast_to_remotes(message.model_dump())
             elif role == ClientRole.REMOTE:
                 if msg_type == "command":
                     sanitized_cmd = _sanitize_remote_command(payload)
                     if sanitized_cmd is not None:
-                        await manager.send_to_host({"type": "command", "payload": sanitized_cmd})
+                        delivered = await manager.send_to_host({"type": "command", "payload": sanitized_cmd})
+                        if not delivered:
+                            await ws.send_json({
+                                "type": "toast",
+                                "payload": {"text": "Trình phát trên PC chưa kết nối, hãy mở hoặc F5 lại trang nhạc trên PC"},
+                            })
                     else:
                         logger.warning("Từ chối lệnh remote không hợp lệ: %s", payload.get("action"))
                 elif msg_type == "add_link":
@@ -408,16 +454,21 @@ async def websocket_sync(ws: WebSocket) -> None:
                             "playImmediately": bool(payload.get("playImmediately", True)),
                         },
                     }
-                    await manager.send_to_host(sanitized)
+                    delivered = await manager.send_to_host(sanitized)
+                    if not delivered:
+                        await ws.send_json({
+                            "type": "toast",
+                            "payload": {"text": "Trình phát trên PC chưa kết nối, hãy mở hoặc F5 lại trang nhạc trên PC"},
+                        })
 
     except WebSocketDisconnect:
         manager.disconnect(ws)
-        if role == ClientRole.HOST:
+        if role == ClientRole.HOST and not manager.host_connected:
             await manager.broadcast_to_remotes({
                 "type": "host_disconnected",
                 "payload": {},
             })
-        else:
+        elif role == ClientRole.REMOTE:
             await manager.notify_host_remote_count()
     except Exception as exc:
         logger.error("WebSocket error for %s: %s", role.value, exc)

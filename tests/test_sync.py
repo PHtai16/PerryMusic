@@ -154,3 +154,30 @@ def test_windows_loop_handler_suppresses_only_winerror_10054() -> None:
     other_exc = RuntimeError("unexpected")
     installed(fake_loop, {"exception": other_exc})
     fallback.assert_called_once_with(fake_loop, {"exception": other_exc})
+
+
+def test_remote_controls_still_reach_primary_host_after_second_host_closes() -> None:
+    """Prevents orphaned host bug when a second host tab connects and disconnects."""
+    client = TestClient(app)
+    with client.websocket_connect("/ws/sync?role=host") as ws_host1:
+        assert ws_host1.receive_json()["payload"]["role"] == "host"
+        with client.websocket_connect("/ws/sync?role=host") as ws_host2:
+            assert ws_host2.receive_json()["payload"]["role"] == "host"
+
+        with client.websocket_connect("/ws/sync?role=remote&pin=1234") as ws_remote:
+            assert ws_remote.receive_json()["payload"]["role"] == "remote"
+            assert ws_host1.receive_json()["type"] == "remote_count"
+            ws_remote.send_json({"type": "command", "payload": {"action": "togglePlay"}})
+            assert ws_host1.receive_json() == {"type": "command", "payload": {"action": "togglePlay"}}
+
+
+def test_remote_command_without_host_returns_toast_feedback() -> None:
+    """Notifies remote client when no PC host tab is connected to receive commands."""
+    client = TestClient(app)
+    with client.websocket_connect("/ws/sync?role=remote&pin=1234") as ws_remote:
+        assigned = ws_remote.receive_json()
+        assert assigned["payload"]["hostConnected"] is False
+        ws_remote.send_json({"type": "command", "payload": {"action": "togglePlay"}})
+        feedback = ws_remote.receive_json()
+        assert feedback["type"] == "toast"
+        assert "PC" in feedback["payload"]["text"]

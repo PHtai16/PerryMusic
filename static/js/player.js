@@ -1117,15 +1117,33 @@ function playTrack(songObj = null) {
 
 
 function togglePlay() {
-    if (!audioPlayer.src) return;
-    if (isPlaying) {
+    if (!audioPlayer.src) {
+        if (playlist.length > 0) {
+            const idx = (currentIndex >= 0 && currentIndex < playlist.length) ? currentIndex : 0;
+            playTrackAtIndex(idx);
+        }
+        return;
+    }
+    if (!audioPlayer.paused) {
         audioPlayer.pause();
         isPlaying = false;
         playStatusIcon.innerText = "pause";
     } else {
-        audioPlayer.play();
+        const playPromise = audioPlayer.play();
         isPlaying = true;
         playStatusIcon.innerText = "play_arrow";
+        if (playPromise !== undefined) {
+            playPromise.catch((err) => {
+                isPlaying = false;
+                playStatusIcon.innerText = "pause";
+                console.warn("Trình duyệt PC chặn phát tự động:", err);
+                sendSync({
+                    type: 'toast',
+                    payload: { text: 'Bấm 1 lần vào trình duyệt trên PC để mở khóa phát nhạc' },
+                });
+                broadcastState();
+            });
+        }
     }
 }
 
@@ -1679,10 +1697,14 @@ audioPlayer.addEventListener('error', (e) => {
 });
 
 
-window.addEventListener('unload', () => {
-    if (_myRole !== 'remote') {
-        navigator.sendBeacon('/api/shutdown');
-    }
+audioPlayer.addEventListener('play', () => {
+    isPlaying = true;
+    playStatusIcon.innerText = "play_arrow";
+});
+
+audioPlayer.addEventListener('pause', () => {
+    isPlaying = false;
+    playStatusIcon.innerText = "pause";
 });
 
 // ================= FULLSCREEN =================
@@ -2118,7 +2140,7 @@ function broadcastState() {
     sendSync({
         type: 'state_sync',
         payload: {
-            isPlaying,
+            isPlaying: Boolean(audioPlayer.src && !audioPlayer.paused),
             currentIndex,
             currentSong: (currentIndex >= 0 && currentIndex < playlist.length) ? {
                 title: playlist[currentIndex].title,
@@ -2474,13 +2496,13 @@ function executeCommand(payload) {
             toggleMuteVolume();
             break;
         case 'seek':
-            if (audioPlayer.duration > 0 && typeof payload.position === 'number') {
+            if (Number.isFinite(audioPlayer.duration) && audioPlayer.duration > 0 && typeof payload.position === 'number') {
                 const pos = Math.max(0, Math.min(1, payload.position));
                 audioPlayer.currentTime = pos * audioPlayer.duration;
             }
             break;
         case 'seekDelta':
-            if (audioPlayer.duration > 0 && typeof payload.delta === 'number') {
+            if (Number.isFinite(audioPlayer.duration) && audioPlayer.duration > 0 && typeof payload.delta === 'number') {
                 const nextTime = Math.max(0, Math.min(audioPlayer.duration, audioPlayer.currentTime + payload.delta));
                 audioPlayer.currentTime = nextTime;
             }
