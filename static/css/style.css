@@ -1,0 +1,692 @@
+/* ====================================================
+   CSS NATIVE - ĐẢM BẢO CHUYỂN MODE 100% KHÔNG LỖI
+   ==================================================== */
+body { font-family: 'Nunito', sans-serif; transition: background-color 0.4s, color 0.4s; }
+.material-symbols-outlined { font-variation-settings: 'FILL' 1, 'wght' 600, 'GRAD' 0, 'opsz' 24; }
+.smooth-transition { transition: all 0.8s cubic-bezier(0.25, 1, 0.4, 1); }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type=number] { -moz-appearance: textfield; }
+
+/* --- LIGHT MODE (MẶC ĐỊNH) --- */
+body { background-color: #f4f6f9; color: #1e293b; }
+
+/* Đồng hồ & Text */
+.clock-text { color: #0f172a; text-shadow: 0 10px 40px rgba(0, 0, 0, 0.05); }
+.sub-text { color: #64748b; }
+
+/* Top Bar & Buttons */
+.top-bar { background: rgba(255,255,255,0.85); border: 1px solid #e2e8f0; }
+.top-input { background: #f1f5f9; color: #0f172a; }
+.btn-secondary { background: #475569; color: #fff; }
+.icon-btn { background: #ffffff; border: 1px solid #e2e8f0; color: #475569; }
+.icon-btn:hover { color: #0f172a; border-color: #cbd5e1; }
+.mode-btn { background: rgba(255,255,255,0.7); border: 1px solid #e2e8f0; color: #475569; }
+
+/* iPod Classic (Bản Sáng) */
+.ipod-body { background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 50%, #94a3b8 100%); box-shadow: 0 30px 70px rgba(44, 51, 61, 0.15), inset -2px -2px 5px rgba(255,255,255,0.4), inset 2px 2px 5px rgba(0,0,0,0.1); }
+.ipod-screen { background: #ffffff; box-shadow: inset 0 2px 8px rgba(0,0,0,0.1); }
+.ipod-top-bar { background: rgba(248,250,252,0.8); border-bottom: 1px solid #e2e8f0; color: #64748b; }
+.ipod-img-bg { background: #f1f5f9; border: 1px solid #e2e8f0; }
+.ipod-text-main { color: #0f172a; }
+.click-wheel { background: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.05), inset 0 1px 2px rgba(0,0,0,0.05); }
+.center-button { background: #e2e8f0; box-shadow: 0 2px 4px rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.8); }
+.wheel-btn { color: #64748b; cursor: pointer; user-select: none; transition: all 0.2s; }
+.wheel-btn:hover { color: #0f172a; }
+.wheel-btn:active { transform: scale(0.9); }
+.prog-bg { background: #e2e8f0; }
+.prog-fill { background: #0f172a; }
+
+/* Các Khung 3D (Yêu thích, Lịch sử, Hàng đợi) */
+.glass-panel { background: rgba(255, 255, 255, 0.9); border: 1px solid #ffffff; box-shadow: 0 15px 35px rgba(0,0,0,0.05); }
+.list-item { background: #ffffff; border: 1px solid transparent; }
+.list-item:hover { background: #f8fafc; border-color: #e2e8f0; }
+.list-item.active { background: #f1f5f9; border-color: #cbd5e1; }
+.item-icon { background: #f1f5f9; color: #64748b; }
+.list-item.active .item-icon { background: #e2e8f0; color: #0f172a; }
+.item-text { color: #334155; }
+.list-item.active .item-text { color: #0f172a; font-weight: 800; }
+
+/* Countdown Inputs */
+.time-input { color: #0f172a; border-bottom-color: #cbd5e1; }
+.time-input:focus { border-bottom-color: #2563eb; }
+.colon-text { color: #94a3b8; }
+
+
+/* --- DARK MODE (KHI BẬT) --- */
+.dark body { background-color: #0f172a; color: #f8fafc; }
+
+.dark .clock-text { color: #ffffff; text-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.dark .sub-text { color: #94a3b8; }
+
+.dark .top-bar { background: rgba(30,41,59,0.85); border-color: #334155; }
+.dark .top-input { background: #020617; color: #ffffff; }
+.dark .btn-secondary { background: #334155; color: #fff; }
+.dark .icon-btn { background: #1e293b; border-color: #334155; color: #facc15; }
+.dark .icon-btn:hover { background: #334155; color: #fef08a; }
+.dark .mode-btn { background: rgba(30,41,59,0.7); border-color: #334155; color: #cbd5e1; }
+
+.dark .ipod-body { background: linear-gradient(135deg, #334155 0%, #1e293b 50%, #0f172a 100%); box-shadow: 0 30px 70px rgba(0,0,0,0.8), inset -2px -2px 5px rgba(255,255,255,0.05), inset 2px 2px 5px rgba(0,0,0,0.5); }
+.dark .ipod-screen { background: #0f172a; box-shadow: inset 0 2px 15px rgba(0,0,0,0.8); }
+.dark .ipod-top-bar { background: rgba(30,41,59,0.8); border-color: #334155; color: #94a3b8; }
+.dark .ipod-img-bg { background: #1e293b; border-color: #334155; }
+.dark .ipod-text-main { color: #ffffff; }
+.dark .click-wheel { background: #1e293b; box-shadow: 0 4px 12px rgba(0,0,0,0.6), inset 0 1px 2px rgba(0,0,0,0.4); }
+.dark .center-button { background: #334155; box-shadow: 0 2px 4px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.1); }
+.dark .wheel-btn { color: #94a3b8; }
+.dark .wheel-btn:hover { color: #ffffff; }
+.dark .prog-bg { background: #334155; }
+.dark .prog-fill { background: #3b82f6; }
+
+.dark .glass-panel { background: rgba(30, 41, 59, 0.85); border-color: #334155; box-shadow: 0 15px 35px rgba(0,0,0,0.4); }
+.dark .list-item { background: #0f172a; border-color: transparent; }
+.dark .list-item:hover { background: #1e293b; border-color: #334155; }
+.dark .list-item.active { background: #1e293b; border-color: #475569; }
+.dark .item-icon { background: #1e293b; color: #94a3b8; }
+.dark .list-item.active .item-icon { background: #334155; color: #60a5fa; }
+.dark .item-text { color: #cbd5e1; }
+.dark .list-item.active .item-text { color: #60a5fa; font-weight: 800; }
+.dark ::-webkit-scrollbar-thumb { background: #475569; }
+
+.dark .time-input { color: #ffffff; border-bottom-color: #334155; }
+.dark .time-input:focus { border-bottom-color: #3b82f6; }
+.dark .colon-text { color: #475569; }
+
+/* Đồng hồ đỏ khi hết giờ */
+.is-ended { color: #ef4444 !important; text-shadow: 0 0 30px rgba(239, 68, 68, 0.4) !important; }
+
+/* ====================================================
+   CUSTOM BACKGROUND IMAGE
+   ==================================================== */
+:root {
+    --bg-overlay: 0.55;
+}
+body.has-bg {
+    background-size: cover !important;
+    background-position: center !important;
+    background-repeat: no-repeat !important;
+    background-attachment: fixed !important;
+}
+/* Overlay mờ để giữ độ đọc chữ */
+body.has-bg::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: rgba(244, 246, 249, var(--bg-overlay, 0.55));
+    transition: background 0.4s ease;
+}
+.dark body.has-bg::after {
+    background: rgba(15, 23, 42, var(--bg-overlay, 0.6));
+}
+/* Glass panels trong hơn khi có bg */
+body.has-bg .glass-panel { backdrop-filter: blur(24px); }
+body.has-bg .top-bar { backdrop-filter: blur(24px); }
+
+/* ====================================================
+   MINIMAL EDGE DRAG HANDLES (Không nhãn, chỉ vuốt kéo)
+   ==================================================== */
+.edge-handle {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 6px;
+    height: 72px;
+    border-radius: 9999px;
+    z-index: 45;
+    cursor: ew-resize;
+    user-select: none;
+    transition: width 0.25s cubic-bezier(0.25, 1, 0.5, 1),
+                height 0.25s cubic-bezier(0.25, 1, 0.5, 1),
+                background 0.25s ease,
+                opacity 0.3s ease,
+                box-shadow 0.25s ease;
+    background: rgba(148, 163, 184, 0.4);
+    backdrop-filter: blur(12px);
+}
+.edge-handle:hover, .edge-handle.is-active {
+    width: 10px;
+    height: 96px;
+    background: rgba(59, 130, 246, 0.85);
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.55);
+}
+.edge-handle-left {
+    left: 3px;
+}
+.edge-handle-right {
+    right: 3px;
+}
+.dark .edge-handle {
+    background: rgba(100, 116, 139, 0.4);
+}
+.dark .edge-handle:hover, .dark .edge-handle.is-active {
+    background: rgba(96, 165, 250, 0.9);
+    box-shadow: 0 0 20px rgba(96, 165, 250, 0.6);
+}
+
+/* Visibility: Ẩn khi panel đang mở, hiện tinh tế khi panel đang thu gọn */
+body:not(.hide-ipod):not(.fs-active) .edge-handle-left {
+    opacity: 0;
+    pointer-events: none;
+}
+body:not(.hide-panels):not(.fs-active) .edge-handle-right {
+    opacity: 0;
+    pointer-events: none;
+}
+body.hide-ipod .edge-handle-left,
+body.hide-panels .edge-handle-right,
+.fs-active .edge-handle {
+    opacity: 0.6;
+    pointer-events: auto;
+}
+.edge-handle:hover {
+    opacity: 1 !important;
+}
+
+/* ====================================================
+   LAYOUT COLLAPSE & EXPANSION IN ALL MODES (SILKY SMOOTH)
+   ==================================================== */
+:root {
+    --slide-duration: 0.75s;
+    --slide-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fs-transition {
+    transition: transform var(--slide-duration) var(--slide-ease),
+                opacity var(--slide-duration) var(--slide-ease),
+                margin var(--slide-duration) var(--slide-ease),
+                background-color 0.4s ease,
+                border-color 0.4s ease,
+                color 0.4s ease,
+                box-shadow 0.4s ease !important;
+}
+
+/* iPod Column Slot */
+.ipod-wrapper {
+    width: 420px;
+    flex: 0 0 420px;
+    transition: width var(--slide-duration) var(--slide-ease),
+                flex-basis var(--slide-duration) var(--slide-ease),
+                margin var(--slide-duration) var(--slide-ease),
+                opacity var(--slide-duration) var(--slide-ease);
+    will-change: width, flex-basis, margin;
+}
+
+/* iPod Device Body */
+.ipod-body {
+    transition: transform var(--slide-duration) var(--slide-ease),
+                opacity var(--slide-duration) var(--slide-ease),
+                box-shadow 0.4s ease,
+                background 0.4s ease;
+    will-change: transform;
+}
+
+/* Panels Column Slot */
+.panels-wrapper {
+    width: 336px;
+    flex: 0 0 336px;
+    transition: width var(--slide-duration) var(--slide-ease),
+                flex-basis var(--slide-duration) var(--slide-ease),
+                margin var(--slide-duration) var(--slide-ease),
+                opacity var(--slide-duration) var(--slide-ease);
+    will-change: width, flex-basis, margin;
+}
+
+/* Panels Inner Content */
+.panels-content {
+    transition: transform var(--slide-duration) var(--slide-ease),
+                opacity var(--slide-duration) var(--slide-ease);
+    will-change: transform;
+}
+
+/* Normal windowed mode - Hide iPod: slides smoothly off screen to left */
+body.hide-ipod:not(.fs-active) .ipod-wrapper {
+    width: 0 !important;
+    flex: 0 0 0 !important;
+    margin-right: -2rem !important;
+    pointer-events: none;
+}
+body.hide-ipod:not(.fs-active) .ipod-wrapper .ipod-body {
+    transform: translateX(calc(-100% - 60px)) !important;
+    pointer-events: none;
+}
+
+/* Normal windowed mode - Hide Panels: slides smoothly off screen to right */
+body.hide-panels:not(.fs-active) .panels-wrapper {
+    width: 0 !important;
+    flex: 0 0 0 !important;
+    margin-left: -2rem !important;
+    pointer-events: none;
+}
+body.hide-panels:not(.fs-active) .panels-wrapper .panels-content {
+    transform: translateX(calc(100% + 60px)) !important;
+    pointer-events: none;
+}
+
+/* Center clock expansion */
+.clock-zone {
+    transition: flex var(--slide-duration) var(--slide-ease),
+                width var(--slide-duration) var(--slide-ease),
+                all var(--slide-duration) var(--slide-ease);
+}
+
+/* Fullscreen mode */
+.fs-active .top-bar-wrap {
+    transform: translateY(-200%);
+    opacity: 0;
+    pointer-events: none;
+}
+.fs-active .top-right-btns {
+    top: 16px;
+    right: 16px;
+}
+.fs-active .clock-zone {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    z-index: 30 !important;
+}
+.fs-active .mode-toggle-btn {
+    top: 84% !important;
+    left: 50% !important;
+    transform: translateX(-50%) translateY(-50%) !important;
+    z-index: 50 !important;
+}
+
+/* iPod & Panels in Fullscreen mode behave like floating drawers */
+.fs-active .ipod-wrapper {
+    position: fixed !important;
+    left: 40px !important;
+    top: 50% !important;
+    width: 420px !important;
+    flex: 0 0 420px !important;
+    margin: 0 !important;
+    transform: translateY(-50%) translateX(calc(-100% - 100px)) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    z-index: 60 !important;
+    transition: transform var(--slide-duration) var(--slide-ease),
+                opacity 0.4s ease !important;
+}
+.fs-active .ipod-wrapper .ipod-body {
+    transform: none !important;
+    opacity: 1 !important;
+}
+.fs-active.fs-ipod-open .ipod-wrapper {
+    transform: translateY(-50%) translateX(0) !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+}
+
+.fs-active .panels-wrapper {
+    position: fixed !important;
+    right: 40px !important;
+    top: 50% !important;
+    width: 336px !important;
+    flex: 0 0 336px !important;
+    margin: 0 !important;
+    transform: translateY(-50%) translateX(calc(100% + 100px)) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    z-index: 60 !important;
+    transition: transform var(--slide-duration) var(--slide-ease),
+                opacity 0.4s ease !important;
+}
+.fs-active .panels-wrapper .panels-content {
+    transform: none !important;
+    opacity: 1 !important;
+}
+.fs-active.fs-panels-open .panels-wrapper {
+    transform: translateY(-50%) translateX(0) !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+}
+
+/* Drawer overlay */
+.fs-drawer-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0);
+    z-index: 35;
+    pointer-events: none;
+    transition: background-color 0.4s ease;
+}
+.fs-active.fs-ipod-open .fs-drawer-overlay,
+.fs-active.fs-panels-open .fs-drawer-overlay {
+    background: rgba(0, 0, 0, 0.5);
+    pointer-events: auto;
+}
+
+/* ====================================================
+   COLLAPSIBLE CARDS (3 Panel Tiện ích)
+   ==================================================== */
+.panel-card {
+    transition: all 0.4s var(--slide-ease);
+    overflow: hidden;
+}
+.panel-card.is-collapsed {
+    min-height: 52px !important;
+    height: 52px !important;
+    flex: 0 0 52px !important;
+}
+.panel-card.is-collapsed .card-content {
+    display: none !important;
+}
+.panel-card.is-collapsed .card-chevron {
+    transform: rotate(180deg);
+}
+.card-chevron {
+    transition: transform 0.35s ease;
+}
+
+/* ====================================================
+   FAVORITES SEGMENTED PILL SWITCHER
+   ==================================================== */
+.fav-tab-pill {
+    cursor: pointer;
+    color: #64748b;
+    background: transparent;
+    border-radius: 12px;
+}
+.fav-tab-pill.active {
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.dark .fav-tab-pill {
+    color: #94a3b8;
+}
+.dark .fav-tab-pill.active {
+    background: #1e293b;
+    color: #f8fafc;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ====================================================
+   SCROLL BOXES FOR 3 PANELS
+   - Yêu Thích: hiển thị 2-3 bài, không giới hạn lưu trữ
+   - Lịch Sử: hiển thị 3 bài, tối đa 36 bài
+   - Hàng Đợi: hiển thị 3 bài, tối đa 50 bài
+   ==================================================== */
+.fav-scroll-box {
+    max-height: 155px;
+    height: 155px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.history-scroll-box {
+    max-height: 165px;
+    height: 165px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.queue-scroll-box {
+    max-height: 165px;
+    height: 165px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+
+/* ====================================================
+   MOBILE RESPONSIVE LAYOUT
+   ==================================================== */
+
+/* Role badge on mobile */
+@media (max-width: 768px) {
+    #sync-role-badge {
+        bottom: 72px !important;
+        left: 50% !important;
+        transform: translateX(-50%);
+    }
+}
+
+@media (max-width: 1100px) {
+    /* Stack layout vertically */
+    .main-content {
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 1rem !important;
+        padding: 0 1rem !important;
+        margin-top: 5rem !important;
+    }
+
+    /* Shrink iPod */
+    .ipod-wrapper {
+        width: 340px !important;
+        flex: 0 0 auto !important;
+    }
+    .ipod-body {
+        width: 340px !important;
+        height: 560px !important;
+        border-radius: 40px !important;
+        padding: 1.5rem !important;
+    }
+    .ipod-screen {
+        height: 220px !important;
+        margin-bottom: 2rem !important;
+    }
+    .click-wheel {
+        width: 200px !important;
+        height: 200px !important;
+    }
+    .center-button {
+        width: 75px !important;
+        height: 75px !important;
+    }
+
+    /* Clock zone */
+    .clock-zone {
+        height: auto !important;
+        min-height: 200px;
+        position: relative !important;
+    }
+    #real-clock {
+        position: relative !important;
+        left: auto !important;
+        top: auto !important;
+        transform: none !important;
+    }
+    #big-time {
+        font-size: clamp(3rem, 12vw, 5rem) !important;
+    }
+    #big-date {
+        font-size: 1rem !important;
+    }
+
+    /* Panels column */
+    .panels-wrapper {
+        width: 100% !important;
+        max-width: 500px;
+        flex: 0 0 auto !important;
+    }
+    .panels-content {
+        width: 100% !important;
+    }
+
+    /* Top bar */
+    .top-bar-wrap {
+        top: 0.5rem !important;
+        left: 50% !important;
+        transform: translateX(-50%);
+        width: calc(100% - 1rem);
+        max-width: 500px;
+    }
+    .top-bar-wrap #yt-link {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+    .top-right-btns {
+        top: 0.5rem !important;
+        right: 0.5rem !important;
+        gap: 0.25rem !important;
+    }
+    .top-right-btns button {
+        width: 2.25rem !important;
+        height: 2.25rem !important;
+    }
+    .top-right-btns .material-symbols-outlined {
+        font-size: 18px !important;
+    }
+
+    /* Edge handles wider touch area on mobile */
+    .edge-handle {
+        width: 12px;
+        height: 90px;
+    }
+}
+
+@media (max-width: 640px) {
+    /* Extra small screens */
+    .main-content {
+        margin-top: 4.5rem !important;
+        padding: 0 0.5rem !important;
+    }
+
+    .top-bar-wrap {
+        padding: 0.35rem !important;
+        border-radius: 1rem !important;
+        flex-wrap: wrap;
+        gap: 0.25rem !important;
+    }
+    .top-bar-wrap .relative {
+        width: 100% !important;
+    }
+    .top-bar-wrap #yt-link {
+        width: 100% !important;
+        font-size: 12px !important;
+        padding-top: 0.4rem !important;
+        padding-bottom: 0.4rem !important;
+    }
+    .top-bar-wrap #btn-play-now,
+    .top-bar-wrap #btn-add-queue {
+        flex: 1;
+        font-size: 12px !important;
+        padding: 0.4rem 0.75rem !important;
+    }
+
+    .top-right-btns {
+        top: 0.25rem !important;
+        right: 0.25rem !important;
+        gap: 0.15rem !important;
+        flex-direction: column;
+    }
+    .top-right-btns button {
+        width: 2rem !important;
+        height: 2rem !important;
+    }
+
+    /* Even smaller iPod */
+    .ipod-wrapper {
+        width: 280px !important;
+    }
+    .ipod-body {
+        width: 280px !important;
+        height: 470px !important;
+        border-radius: 36px !important;
+        padding: 1.25rem !important;
+    }
+    .ipod-screen {
+        height: 180px !important;
+        margin-bottom: 1.5rem !important;
+        border-radius: 1rem !important;
+    }
+    .ipod-screen .flex-grow {
+        padding: 0.75rem !important;
+        gap: 0.5rem !important;
+    }
+    .ipod-screen .w-28 {
+        width: 4.5rem !important;
+        height: 4.5rem !important;
+    }
+    #song-title {
+        font-size: 13px !important;
+    }
+    .click-wheel {
+        width: 170px !important;
+        height: 170px !important;
+    }
+    .center-button {
+        width: 65px !important;
+        height: 65px !important;
+    }
+    .click-wheel .absolute {
+        font-size: 10px !important;
+    }
+    .click-wheel .material-symbols-outlined {
+        font-size: 24px !important;
+    }
+
+    /* Clock */
+    #big-time {
+        font-size: clamp(2.5rem, 14vw, 4rem) !important;
+    }
+    #big-date {
+        font-size: 0.8rem !important;
+        margin-top: 0.5rem !important;
+    }
+
+    /* Countdown inputs */
+    #countdown-clock input[type="number"] {
+        width: 4.5rem !important;
+        font-size: clamp(2rem, 8vw, 3rem) !important;
+    }
+    #countdown-display {
+        font-size: clamp(2.5rem, 12vw, 4rem) !important;
+    }
+
+    /* Panels full width */
+    .panels-wrapper {
+        width: 100% !important;
+        max-width: 100%;
+    }
+
+    /* Modal */
+    #bg-modal .glass-panel {
+        margin: 0.5rem !important;
+        padding: 1rem !important;
+        border-radius: 1.5rem !important;
+    }
+
+    /* Scroll boxes taller on mobile since they're single column */
+    .fav-scroll-box {
+        max-height: 200px !important;
+        height: auto !important;
+    }
+    .history-scroll-box {
+        max-height: 200px !important;
+        height: auto !important;
+    }
+    .queue-scroll-box {
+        max-height: 250px !important;
+        height: auto !important;
+    }
+}
+
+/* Prevent body scroll bouncing on iOS */
+@supports (-webkit-touch-callout: none) {
+    body {
+        -webkit-overflow-scrolling: touch;
+    }
+}
+
+/* Hide edge handles on small touch screens - swipe is natural */
+@media (max-width: 768px) and (pointer: coarse) {
+    .edge-handle {
+        display: none !important;
+    }
+}
+
+/* Safe area padding for notched phones */
+@supports (padding-top: env(safe-area-inset-top)) {
+    .top-bar-wrap {
+        padding-top: max(0.5rem, env(safe-area-inset-top)) !important;
+    }
+}

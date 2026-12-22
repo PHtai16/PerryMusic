@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Perry's Portal Music</title>
+    <script>
+        tailwind = { config: { darkMode: 'class' } }
+    </script>
+    <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+    <link rel="stylesheet" href="/static/css/style.css?v=20261009_fix">
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center overflow-x-hidden">
+
+    <!-- Drawer overlay & Backdrop -->
+    <div class="fs-drawer-overlay" onclick="closeDrawers()"></div>
+
+    <!-- Minimal edge drag handles for mouse dragging / swiping (No labels) -->
+    <div id="edge-handle-left" class="edge-handle edge-handle-left" onclick="toggleIpodDrawer()" title="Click hoặc kéo sang phải để mở iPod"></div>
+    <div id="edge-handle-right" class="edge-handle edge-handle-right" onclick="togglePanelsDrawer()" title="Click hoặc kéo sang trái để mở Tiện ích"></div>
+
+    <!-- Top Bar -->
+    <div class="fixed top-8 z-50 flex gap-2 backdrop-blur p-2 rounded-full top-bar transition-colors fs-transition top-bar-wrap shadow-xl">
+        <div class="relative flex items-center">
+            <span id="source-badge" class="absolute left-3.5 material-symbols-outlined text-[18px] text-blue-500 pointer-events-none transition-colors">music_note</span>
+            <input type="text" id="yt-link" placeholder="Dán link nhạc (YouTube, Spotify, SoundCloud, Bandcamp, mp3...)" class="pl-10 pr-4 py-2 w-[440px] rounded-full border-none focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold top-input transition-colors">
+        </div>
+        <button id="btn-play-now" onclick="triggerPlayNow()" class="px-6 py-2 bg-blue-600 text-white rounded-full text-sm font-black hover:bg-blue-700 transition shadow-md hover:scale-105 active:scale-95">Phát Luôn</button>
+        <button id="btn-add-queue" onclick="triggerAddToQueue()" class="px-6 py-2 rounded-full text-sm font-black hover:opacity-80 transition shadow-md btn-secondary hover:scale-105 active:scale-95">+ Thêm</button>
+    </div>
+
+    <!-- Top Right Action Buttons -->
+    <div class="fixed top-8 right-8 z-50 flex gap-3 fs-transition top-right-btns">
+        <button onclick="openBgModal()" class="w-12 h-12 rounded-full flex items-center justify-center hover:scale-105 transition shadow-md icon-btn" title="Cài đặt hình nền (JPEG, PNG, GIF)">
+            <span class="material-symbols-outlined text-[24px]">wallpaper</span>
+        </button>
+        <button onclick="toggleTheme()" class="w-12 h-12 rounded-full flex items-center justify-center hover:scale-105 transition shadow-md icon-btn" title="Chuyển chế độ sáng/tối">
+            <span id="theme-icon" class="material-symbols-outlined text-[24px]" style="font-variation-settings: 'FILL' 0;">dark_mode</span>
+        </button>
+        <button onclick="toggleFullscreen()" class="w-12 h-12 bg-purple-600 text-white rounded-full flex items-center justify-center hover:bg-purple-700 transition shadow-md hover:scale-105" title="Toàn màn hình">
+            <span class="material-symbols-outlined text-[24px]" id="fs-icon">fullscreen</span>
+        </button>
+    </div>
+
+    <!-- Modal Tùy Chỉnh Hình Nền -->
+    <div id="bg-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm opacity-0 pointer-events-none transition-all duration-300" onclick="if(event.target === this) closeBgModal()">
+        <div class="glass-panel w-full max-w-lg p-6 rounded-3xl shadow-2xl transition-all transform scale-95 border border-white/20 flex flex-col gap-5 mx-4">
+            <!-- Header -->
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-500 text-[24px]">wallpaper</span>
+                    <h3 class="text-base font-black tracking-wide text-slate-800 dark:text-white uppercase">Hình Nền Tùy Chỉnh</h3>
+                </div>
+                <button onclick="closeBgModal()" class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white transition">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+
+            <!-- Badges định dạng hỗ trợ -->
+            <div class="flex items-center gap-2 text-xs flex-wrap">
+                <span class="sub-text font-bold">Hỗ trợ:</span>
+                <span class="px-2.5 py-1 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-300 font-black">JPEG / JPG</span>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300 font-black">PNG</span>
+                <span class="px-2.5 py-1 rounded-full bg-purple-100 dark:bg-purple-900/50 text-purple-600 dark:text-purple-300 font-black">GIF (Ảnh động)</span>
+            </div>
+
+            <!-- Khu vực tải tệp / Kéo thả -->
+            <input type="file" id="bg-file-input" accept=".jpg,.jpeg,.png,.gif" class="hidden" onchange="onFileSelected(event)">
+            <div id="bg-dropzone" onclick="document.getElementById('bg-file-input').click()" class="border-2 border-dashed border-slate-300 dark:border-slate-600 hover:border-blue-500 dark:hover:border-blue-400 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition bg-slate-50/50 dark:bg-slate-800/40 group">
+                <span class="material-symbols-outlined text-4xl text-slate-400 group-hover:text-blue-500 group-hover:scale-110 transition">cloud_upload</span>
+                <p class="text-sm font-bold text-slate-700 dark:text-slate-200 text-center">Bấm để chọn ảnh hoặc kéo thả tệp vào đây</p>
+                <p class="text-xs sub-text">Hỗ trợ ảnh tĩnh hoặc ảnh GIF động (tối đa 30MB)</p>
+            </div>
+
+            <!-- Thông báo trạng thái -->
+            <div id="bg-status-msg" class="text-xs font-bold text-center hidden py-1.5 px-3 rounded-lg"></div>
+
+            <!-- Xem trước hình nền hiện tại & Nút hành động -->
+            <div id="bg-current-section" class="flex items-center justify-between p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-12 h-12 rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-700 flex-shrink-0 flex items-center justify-center border border-slate-300 dark:border-slate-600">
+                        <img id="bg-preview-img" src="" alt="Hình nền" class="w-full h-full object-cover hidden">
+                        <span id="bg-preview-placeholder" class="material-symbols-outlined text-slate-400 text-[22px]">image</span>
+                    </div>
+                    <div class="min-w-0">
+                        <p id="bg-current-name" class="text-xs font-bold text-slate-800 dark:text-white truncate">Chưa có hình nền tùy chỉnh</p>
+                        <p id="bg-current-desc" class="text-[11px] sub-text">Đang dùng nền mặc định</p>
+                    </div>
+                </div>
+                <button id="btn-remove-bg" onclick="handleRemoveBg()" class="px-3 py-1.5 rounded-full text-xs font-bold bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900 transition flex items-center gap-1 hidden">
+                    <span class="material-symbols-outlined text-[14px]">delete</span>
+                    <span>Xóa</span>
+                </button>
+            </div>
+
+            <!-- Thanh trượt điều chỉnh độ mờ lớp phủ nền -->
+            <div class="flex flex-col gap-2 pt-1">
+                <div class="flex justify-between items-center text-xs font-bold">
+                    <span class="sub-text">Độ mờ lớp phủ nền:</span>
+                    <span id="bg-dim-label" class="text-blue-500 font-mono">55%</span>
+                </div>
+                <input type="range" id="bg-dim-slider" min="10" max="90" value="55" class="w-full accent-blue-600 cursor-pointer h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none" oninput="onDimSliderChange(this.value)">
+                <div class="flex justify-between text-[10px] sub-text font-medium">
+                    <span>Sáng rõ ảnh</span>
+                    <span>Tối / Dễ nhìn chữ</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="relative w-full max-w-[1600px] flex-grow flex items-center justify-between px-8 mt-16 gap-8 main-content">
+        
+        <!-- iPod Player Column -->
+        <div id="ipod-column" class="ipod-wrapper flex-shrink-0 z-40">
+            <div class="ipod-body w-[420px] h-[700px] rounded-[54px] p-10 flex flex-col items-center relative overflow-hidden">
+                
+                <!-- Quick Collapse Button on iPod Header -->
+                <button onclick="toggleIpodDrawer()" class="absolute top-4 left-6 w-8 h-8 rounded-full flex items-center justify-center sub-text hover:text-slate-800 dark:hover:text-white transition z-20" title="Thu gọn iPod (Kéo sang trái)">
+                    <span class="material-symbols-outlined text-[20px]">chevron_left</span>
+                </button>
+
+                <div class="ipod-screen w-full h-[280px] rounded-2xl overflow-hidden mb-14 flex flex-col relative transition-colors">
+                    <div class="flex justify-between items-center px-5 py-3 ipod-top-bar transition-colors">
+                        <span id="play-status-icon" class="material-symbols-outlined text-[16px]">play_arrow</span>
+                        <span class="text-[11px] font-black uppercase tracking-widest">Đang phát</span>
+                        <span class="material-symbols-outlined text-[16px]">battery_full</span>
+                    </div>
+                    
+                    <div class="flex-grow flex p-5 gap-4">
+                        <div class="w-28 h-28 flex-shrink-0 rounded-2xl shadow-md overflow-hidden ipod-img-bg transition-colors relative">
+                            <img id="album-art" alt="Album Art" class="w-full h-full object-cover" src="https://via.placeholder.com/150?text=Trống"/>
+                        </div>
+                        <div class="flex flex-col justify-center gap-1 overflow-hidden w-full">
+                            <h2 id="song-title" class="text-[16px] font-black leading-tight line-clamp-2 ipod-text-main transition-colors">Chưa có bài hát</h2>
+                            <div class="flex items-center gap-2 mt-1">
+                                <span id="vol-display" class="text-[12px] font-bold text-blue-500 uppercase tracking-tighter">VOL: 100%</span>
+                                <span id="track-source-tag" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 hidden">YouTube</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="px-6 pb-4">
+                        <div id="progress-container" class="relative w-full h-6 flex items-center cursor-pointer mb-1 group">
+                            <div class="w-full h-2 rounded-full overflow-hidden relative pointer-events-none prog-bg transition-colors">
+                                <div class="absolute top-0 left-0 h-full w-0 prog-fill transition-all duration-[200ms]" id="progress-bar"></div>
+                            </div>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span id="btn-loop" class="material-symbols-outlined wheel-btn text-[20px]" onclick="toggleLoop()" title="Lặp bài">repeat</span>
+                            <div class="flex items-center gap-2">
+                                <span id="btn-like" class="material-symbols-outlined wheel-btn text-[20px]" onclick="toggleLike()" title="Thả tim vào Bài hát yêu thích">favorite_border</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Click Wheel -->
+                <div class="click-wheel w-[240px] h-[240px] rounded-full relative flex items-center justify-center transition-colors">
+                    <div class="center-button w-[90px] h-[90px] rounded-full z-10 wheel-btn transition-colors" onclick="togglePlay()" title="Phát / Tạm dừng"></div>
+                    <span class="absolute top-6 font-black text-[12px] tracking-widest wheel-btn" onclick="changeVolume(0.1)" title="Tăng âm lượng">VOL +</span>
+                    <span class="absolute bottom-6 font-black text-[12px] tracking-widest wheel-btn" onclick="changeVolume(-0.1)" title="Giảm âm lượng">VOL -</span>
+                    <span class="absolute left-6 material-symbols-outlined wheel-btn text-[32px]" onclick="prevSong()" title="Bài trước">fast_rewind</span>
+                    <span class="absolute right-6 material-symbols-outlined wheel-btn text-[32px]" onclick="nextSong()" title="Bài tiếp">fast_forward</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Central Clock Zone -->
+        <div class="flex-1 relative h-[700px] flex justify-center w-full z-10 clock-zone fs-transition">
+            
+            <button onclick="toggleMode()" class="absolute top-4 px-6 py-3 rounded-full flex items-center gap-2 shadow-sm border backdrop-blur-md z-50 mode-btn transition-colors hover:scale-105 mode-toggle-btn fs-transition">
+                <span id="mode-icon" class="material-symbols-outlined text-[20px]">hourglass_empty</span>
+                <span id="mode-text" class="text-sm font-bold uppercase tracking-widest">Bật Đếm Ngược</span>
+            </button>
+
+            <div id="real-clock" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center w-full smooth-transition origin-center scale-100 opacity-100">
+                <div id="big-time" class="text-[clamp(4.5rem,11vw,11.25rem)] font-black tracking-tighter leading-none clock-text transition-colors">--:--</div>
+                <div id="big-date" class="text-2xl font-black mt-6 uppercase tracking-[0.2em] whitespace-nowrap sub-text transition-colors">Đang tải...</div>
+            </div>
+
+            <div id="countdown-clock" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[80%] flex flex-col items-center w-full smooth-transition origin-center scale-75 opacity-0 pointer-events-none">
+                
+                <div id="timer-setup" class="flex flex-col items-center">
+                    <div class="flex items-center justify-center gap-2 text-[clamp(3.5rem,8vw,7.5rem)] font-black leading-none font-mono">
+                        <input type="number" id="t-hr" placeholder="00" class="w-40 bg-transparent border-b-8 text-center outline-none p-0 time-input transition-colors" min="0" max="99">
+                        <span class="pb-8 colon-text transition-colors">:</span>
+                        <input type="number" id="t-min" placeholder="00" class="w-40 bg-transparent border-b-8 text-center outline-none p-0 time-input transition-colors" min="0" max="59">
+                        <span class="pb-8 colon-text transition-colors">:</span>
+                        <input type="number" id="t-sec" placeholder="00" class="w-40 bg-transparent border-b-8 text-center outline-none p-0 time-input transition-colors" min="0" max="59">
+                    </div>
+                    <button onclick="startCountdown()" class="mt-12 px-12 py-4 bg-blue-600 text-white rounded-full text-xl font-black hover:bg-blue-700 transition hover:scale-105 shadow-xl flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[32px]">play_arrow</span> BẮT ĐẦU ĐẾM
+                    </button>
+                </div>
+
+                <div id="timer-running" class="hidden flex flex-col items-center w-full">
+                    <div id="countdown-display" class="text-[clamp(4rem,10vw,10.6rem)] font-black tracking-tighter leading-none tabular-nums whitespace-nowrap clock-text transition-colors font-mono">00:00:00</div>
+                    <div class="flex gap-6 mt-12">
+                        <button id="btn-pause-timer" onclick="pauseCountdown()" class="w-20 h-20 icon-btn rounded-full flex items-center justify-center hover:scale-105 transition shadow-lg">
+                            <span class="material-symbols-outlined text-[40px]" id="icon-pause-timer">pause</span>
+                        </button>
+                        <button onclick="resetCountdown()" class="w-20 h-20 bg-red-100 text-red-500 border border-red-200 rounded-full flex items-center justify-center hover:scale-105 hover:bg-red-200 transition shadow-lg">
+                            <span class="material-symbols-outlined text-[40px]">stop</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 3 Panels Column -->
+        <div id="panels-column" class="panels-wrapper flex-shrink-0 z-40">
+            <div class="panels-content flex flex-col gap-4 w-84">
+            
+            <!-- Column Header with Quick Collapse Button -->
+            <div class="flex items-center justify-between px-2 flex-shrink-0">
+                <span class="text-[11px] font-black uppercase tracking-widest sub-text">Danh Sách Tiện Ích</span>
+                <button onclick="togglePanelsDrawer()" class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white transition" title="Thu gọn danh sách (Kéo sang phải)">
+                    <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+                </button>
+            </div>
+
+            <!-- Panel 1: Yêu Thích (Singles & Albums - Không giới hạn, hiển thị 2-3 bài cuộn xuống) -->
+            <div id="panel-card-fav" class="glass-panel p-4 rounded-3xl flex flex-col transition-all backdrop-blur-xl panel-card flex-shrink-0">
+                <div class="flex items-center justify-between mb-3 flex-shrink-0">
+                    <!-- Segmented tab control inside the same frame -->
+                    <div class="flex items-center gap-1 p-1 rounded-2xl bg-slate-200/60 dark:bg-slate-800/80 border border-slate-300/40 dark:border-slate-700/60">
+                        <button onclick="setFavTab('singles')" id="btn-fav-singles" class="px-3 py-1 rounded-xl text-[12px] font-black transition-all flex items-center gap-1.5 fav-tab-pill active">
+                            <span class="material-symbols-outlined text-[14px] text-red-500">favorite</span>
+                            <span>Bài hát</span>
+                            <span id="fav-singles-count" class="text-[10px] px-1.5 py-0.2 rounded-full bg-red-100 dark:bg-red-900/60 text-red-600 dark:text-red-300">0</span>
+                        </button>
+                        <button onclick="setFavTab('albums')" id="btn-fav-albums" class="px-3 py-1 rounded-xl text-[12px] font-black transition-all flex items-center gap-1.5 fav-tab-pill">
+                            <span class="material-symbols-outlined text-[14px] text-blue-500">album</span>
+                            <span>Album</span>
+                            <span id="fav-albums-count" class="text-[10px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-600 dark:text-blue-300">0</span>
+                        </button>
+                    </div>
+
+                    <!-- Individual Card Minimize Button -->
+                    <button onclick="togglePanelCard('panel-card-fav')" class="w-6 h-6 rounded-full flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white transition" title="Thu gọn / Mở rộng">
+                        <span class="material-symbols-outlined text-[18px] card-chevron">expand_less</span>
+                    </button>
+                </div>
+
+                <!-- Singles View Container (Hiển thị 2-3 bài, cuộn xuống) -->
+                <div id="fav-singles-container" class="card-content flex-shrink-0 pr-1 flex flex-col gap-1.5 fav-scroll-box">
+                    <div id="fav-singles-list" class="flex flex-col gap-1.5"></div>
+                </div>
+
+                <!-- Albums View Container (Hiển thị 2-3 bài, cuộn xuống) -->
+                <div id="fav-albums-container" class="card-content flex-shrink-0 pr-1 flex flex-col gap-1.5 fav-scroll-box hidden">
+                    <div class="flex items-center justify-between pb-2 mb-1 border-b border-slate-200/60 dark:border-slate-700/60 flex-shrink-0">
+                        <span class="text-[10px] sub-text font-black uppercase tracking-wider">Album / Playlist</span>
+                        <button onclick="saveCurrentAsAlbum()" id="btn-save-current-album" class="text-[10px] font-black px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 transition flex items-center gap-1" title="Lưu danh sách bài đang phát vào Album yêu thích">
+                            <span class="material-symbols-outlined text-[13px]">bookmark_add</span>
+                            <span>Lưu DS hiện tại</span>
+                        </button>
+                    </div>
+                    <div id="fav-albums-list" class="flex flex-col gap-1.5"></div>
+                </div>
+            </div>
+            
+            <!-- Panel 2: Lịch Sử (Tối đa 36 bài, hiển thị 3 bài và cuộn xuống) -->
+            <div id="panel-card-hist" class="glass-panel p-4 rounded-3xl flex flex-col transition-all backdrop-blur-xl panel-card flex-shrink-0">
+                <div class="flex items-center justify-between mb-2 flex-shrink-0">
+                    <h3 class="text-[12px] font-black sub-text uppercase tracking-widest flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px]">history</span>
+                        <span>Lịch sử (<span id="history-count">0</span>/36)</span>
+                    </h3>
+                    <div class="flex items-center gap-1">
+                        <button onclick="clearHistory()" class="text-[10px] font-bold text-slate-400 hover:text-red-500 transition px-1.5 py-0.5" title="Xóa toàn bộ lịch sử">Xóa hết</button>
+                        <button onclick="togglePanelCard('panel-card-hist')" class="w-6 h-6 rounded-full flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white transition" title="Thu gọn / Mở rộng">
+                            <span class="material-symbols-outlined text-[18px] card-chevron">expand_less</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="history-container" class="card-content overflow-x-hidden overflow-y-auto pr-1 pb-1 flex flex-col gap-1.5 history-scroll-box">
+                    <div id="history-list" class="flex flex-col gap-1.5"></div>
+                </div>
+            </div>
+            
+            <!-- Panel 3: Hàng Đợi (Tối đa 50 bài, hiển thị 3 bài và cuộn xuống) -->
+            <div id="panel-card-queue" class="glass-panel p-4 rounded-3xl flex flex-col transition-all backdrop-blur-xl panel-card flex-shrink-0">
+                <div class="flex items-center justify-between mb-2 flex-shrink-0">
+                    <h3 class="text-[12px] font-black text-blue-500 uppercase tracking-widest flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px]">queue_music</span>
+                        <span>Hàng đợi (<span id="queue-count">0</span>/150)</span>
+                    </h3>
+                    <div class="flex items-center gap-1">
+                        <button onclick="clearQueue()" class="text-[10px] font-bold text-slate-400 hover:text-red-500 transition px-1.5 py-0.5" title="Xóa toàn bộ hàng đợi">Xóa hết</button>
+                        <button onclick="togglePanelCard('panel-card-queue')" class="w-6 h-6 rounded-full flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white transition" title="Thu gọn / Mở rộng">
+                            <span class="material-symbols-outlined text-[18px] card-chevron">expand_less</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="queue-container" class="card-content overflow-x-hidden overflow-y-auto pr-1 pb-1 flex flex-col gap-1.5 queue-scroll-box">
+                    <div id="queue-list" class="flex flex-col gap-1.5"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast-container" class="fixed bottom-8 z-50 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none transition-all duration-300">
+        <div id="toast-msg" class="hidden px-5 py-2.5 rounded-full bg-slate-900/95 dark:bg-slate-100/95 text-white dark:text-slate-900 text-xs font-black shadow-2xl backdrop-blur flex items-center gap-2 border border-white/10 dark:border-slate-800/20 transform scale-95 transition-all duration-300">
+            <span class="material-symbols-outlined text-emerald-400 dark:text-emerald-600 text-[18px]">check_circle</span>
+            <span id="toast-text">Thông báo</span>
+        </div>
+    </div>
+
+    </main>
+
+    <audio id="audio-player"></audio>
+
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script src="/static/js/player.js?v=20261009_fix"></script>
+</body>
+</html>
