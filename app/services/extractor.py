@@ -1,5 +1,7 @@
 import yt_dlp
 
+from app.core.security import validate_public_http_url
+
 YDL_OPTS: dict = {
     "format": "bestaudio/best",
     "noplaylist": True,
@@ -53,8 +55,9 @@ def extract_audio_info(url: str) -> dict:
         yt_dlp.utils.DownloadError: If yt-dlp fails to download info.
         KeyError: If expected fields are missing in the extracted info.
     """
+    safe_url = validate_public_http_url(url)
     with yt_dlp.YoutubeDL(YDL_OPTS) as ydl:
-        info = ydl.extract_info(url, download=False)
+        info = ydl.extract_info(safe_url, download=False)
         return {
             "audio_url": info["url"],
             "title": info.get("title", "Unknown Title"),
@@ -76,8 +79,9 @@ def extract_playlist_info(url: str) -> list[dict]:
     Raises:
         yt_dlp.utils.DownloadError: If yt-dlp fails to download info.
     """
+    safe_url = validate_public_http_url(url)
     with yt_dlp.YoutubeDL(YDL_PLAYLIST_OPTS) as ydl:
-        info = ydl.extract_info(url, download=False)
+        info = ydl.extract_info(safe_url, download=False)
         entries = info.get("entries", [])
         tracks: list[dict] = []
         for entry in entries:

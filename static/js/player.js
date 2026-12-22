@@ -236,6 +236,69 @@ function detectSource(url) {
     return { name: "Music", icon: "music_note", colorClass: "text-blue-500" };
 }
 
+function isSafeHttpUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+    try {
+        const parsed = new URL(rawUrl.trim());
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
+function safeMediaSrc(rawUrl, fallback) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return fallback;
+    const trimmed = rawUrl.trim();
+    if (trimmed.startsWith('/')) return trimmed;
+    return isSafeHttpUrl(trimmed) ? trimmed : fallback;
+}
+
+function createMaterialIcon(name, className) {
+    const span = document.createElement('span');
+    span.className = `material-symbols-outlined ${className}`;
+    span.textContent = name;
+    return span;
+}
+
+function createQueueStatusBadge(isCurrent, isPlayingState, status, index, activeIndex) {
+    let icon = 'schedule';
+    let iconClass = 'text-slate-400';
+    let badgeText = '';
+    let badgeClass = '';
+
+    if (isCurrent) {
+        icon = isPlayingState ? 'volume_up' : 'pause';
+        iconClass = 'text-blue-500 font-bold';
+        badgeText = 'Đang phát';
+        badgeClass = 'text-[9px] font-bold text-blue-500 bg-blue-500/10 px-1.5 py-0.5 rounded-full';
+    } else if (status === 'resolving') {
+        icon = 'sync';
+        iconClass = 'text-amber-500 animate-spin';
+        badgeText = 'Đang nhận diện...';
+        badgeClass = 'text-[9px] font-semibold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded-full';
+    } else if (status === 'failed') {
+        icon = 'error_outline';
+        iconClass = 'text-red-400';
+        badgeText = 'Lỗi phát';
+        badgeClass = 'text-[9px] font-semibold text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded-full';
+    } else if (status === 'ready') {
+        icon = index < activeIndex ? 'check_circle' : 'play_circle';
+        iconClass = index < activeIndex ? 'text-emerald-500' : 'text-slate-400 hover:text-blue-500';
+        badgeText = 'Sẵn sàng';
+        badgeClass = 'text-[9px] font-semibold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded-full';
+    } else {
+        icon = 'hourglass_empty';
+        iconClass = 'text-slate-400';
+        badgeText = 'Chờ nhận diện';
+        badgeClass = 'text-[9px] font-semibold text-slate-400 bg-slate-500/10 px-1.5 py-0.5 rounded-full';
+    }
+
+    const badge = document.createElement('span');
+    badge.className = badgeClass;
+    badge.textContent = badgeText;
+    return { icon, iconClass, badge };
+}
+
 function isPlaylistUrl(url) {
     if (!url) return false;
     try {
@@ -1207,54 +1270,98 @@ function renderFavorites() {
     const listSingles = document.getElementById('fav-singles-list');
     const listAlbums = document.getElementById('fav-albums-list');
 
-    // Render Singles
     if (listSingles) {
-        listSingles.innerHTML = '';
+        listSingles.replaceChildren();
         if (favSingles.length === 0) {
-            listSingles.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Chưa thả tim bài hát nào.<br><span class="text-[11px] opacity-75">Bấm biểu tượng trái tim trên iPod để lưu.</span></p>`;
+            const empty = document.createElement('p');
+            empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+            empty.append(document.createTextNode('Chưa thả tim bài hát nào.'));
+            empty.append(document.createElement('br'));
+            const hint = document.createElement('span');
+            hint.className = 'text-[11px] opacity-75';
+            hint.textContent = 'Bấm biểu tượng trái tim trên iPod để lưu.';
+            empty.append(hint);
+            listSingles.append(empty);
         } else {
             [...favSingles].reverse().forEach((song) => {
                 const src = detectSource(song.yt_url);
-                listSingles.innerHTML += `
-                    <div class="flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item group" onclick="playFromPanel('${song.yt_url}', '${song.title.replace(/'/g, "\\'")}', false)">
-                        <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon" style="color: #ef4444; background: rgba(239, 68, 68, 0.1);">
-                            <span class="material-symbols-outlined text-[16px]">favorite</span>
-                        </div>
-                        <div class="flex-grow min-w-0">
-                            <p class="text-[12px] font-bold truncate w-full transition-colors item-text" title="${song.title}">${song.title}</p>
-                            <span class="text-[10px] ${src.colorClass} font-semibold">${src.name}</span>
-                        </div>
-                        <button onclick="deleteSingleFav('${song.yt_url}', event)" class="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0" title="Bỏ thích">
-                            <span class="material-symbols-outlined text-[15px]">close</span>
-                        </button>
-                    </div>
-                `;
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item group';
+                row.addEventListener('click', () => playFromPanel(song.yt_url, song.title, false));
+
+                const iconWrap = document.createElement('div');
+                iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon';
+                iconWrap.style.color = '#ef4444';
+                iconWrap.style.background = 'rgba(239, 68, 68, 0.1)';
+                iconWrap.append(createMaterialIcon('favorite', 'text-[16px]'));
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'flex-grow min-w-0';
+                const titleEl = document.createElement('p');
+                titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+                titleEl.title = song.title || '';
+                titleEl.textContent = song.title || '';
+                const srcEl = document.createElement('span');
+                srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+                srcEl.textContent = src.name;
+                textWrap.append(titleEl, srcEl);
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0';
+                delBtn.title = 'Bỏ thích';
+                delBtn.append(createMaterialIcon('close', 'text-[15px]'));
+                delBtn.addEventListener('click', (event) => deleteSingleFav(song.yt_url, event));
+
+                row.append(iconWrap, textWrap, delBtn);
+                listSingles.append(row);
             });
         }
     }
 
-    // Render Albums
     if (listAlbums) {
-        listAlbums.innerHTML = '';
+        listAlbums.replaceChildren();
         if (favAlbums.length === 0) {
-            listAlbums.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Chưa lưu Album nào.<br><span class="text-[11px] opacity-75">Dán link Playlist/Album hoặc bấm "Lưu DS hiện tại".</span></p>`;
+            const empty = document.createElement('p');
+            empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+            empty.append(document.createTextNode('Chưa lưu Album nào.'));
+            empty.append(document.createElement('br'));
+            const hint = document.createElement('span');
+            hint.className = 'text-[11px] opacity-75';
+            hint.textContent = 'Dán link Playlist/Album hoặc bấm "Lưu DS hiện tại".';
+            empty.append(hint);
+            listAlbums.append(empty);
         } else {
             [...favAlbums].reverse().forEach((album) => {
                 const src = detectSource(album.yt_url);
-                listAlbums.innerHTML += `
-                    <div class="flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item group" onclick="playFromPanel('${album.yt_url}', '${album.title.replace(/'/g, "\\'")}', true)">
-                        <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon" style="color: #3b82f6; background: rgba(59, 130, 246, 0.1);">
-                            <span class="material-symbols-outlined text-[16px]">album</span>
-                        </div>
-                        <div class="flex-grow min-w-0">
-                            <p class="text-[12px] font-bold truncate w-full transition-colors item-text" title="${album.title}">${album.title}</p>
-                            <span class="text-[10px] ${src.colorClass} font-semibold">${src.name} ${album.trackCount ? `· ${album.trackCount} bài` : ''}</span>
-                        </div>
-                        <button onclick="deleteAlbum('${album.yt_url}', event)" class="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0" title="Xóa Album">
-                            <span class="material-symbols-outlined text-[15px]">close</span>
-                        </button>
-                    </div>
-                `;
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item group';
+                row.addEventListener('click', () => playFromPanel(album.yt_url, album.title, true));
+
+                const iconWrap = document.createElement('div');
+                iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon';
+                iconWrap.style.color = '#3b82f6';
+                iconWrap.style.background = 'rgba(59, 130, 246, 0.1)';
+                iconWrap.append(createMaterialIcon('album', 'text-[16px]'));
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'flex-grow min-w-0';
+                const titleEl = document.createElement('p');
+                titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+                titleEl.title = album.title || '';
+                titleEl.textContent = album.title || '';
+                const srcEl = document.createElement('span');
+                srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+                srcEl.textContent = album.trackCount ? `${src.name} · ${album.trackCount} bài` : src.name;
+                textWrap.append(titleEl, srcEl);
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0';
+                delBtn.title = 'Xóa Album';
+                delBtn.append(createMaterialIcon('close', 'text-[15px]'));
+                delBtn.addEventListener('click', (event) => deleteAlbum(album.yt_url, event));
+
+                row.append(iconWrap, textWrap, delBtn);
+                listAlbums.append(row);
             });
         }
     }
@@ -1308,31 +1415,47 @@ function renderHistory() {
     if (countEl) countEl.innerText = historyList.length;
 
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
     if (historyList.length === 0) {
-        return list.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Lịch sử nghe nhạc đang trống</p>`;
+        const empty = document.createElement('p');
+        empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+        empty.textContent = 'Lịch sử nghe nhạc đang trống';
+        list.append(empty);
+        return;
     }
 
     [...historyList].reverse().forEach((song) => {
         const src = detectSource(song.yt_url);
-        list.innerHTML += `
-            <div class="relative overflow-hidden rounded-2xl mb-1 group flex-shrink-0">
-                <div class="absolute inset-y-0 right-0 w-[48px] bg-red-500 rounded-2xl flex items-center justify-center cursor-pointer" onclick="deleteFromHistory('${song.yt_url}')">
-                    <span class="material-symbols-outlined text-white text-[16px]">delete</span>
-                </div>
-                <div class="relative flex items-center gap-2.5 p-2 rounded-2xl cursor-pointer swipe-card z-10 transition-colors list-item"
-                     data-url="${song.yt_url}"
-                     data-title="${song.title.replace(/'/g, "\\'")}">
-                    <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon">
-                        <span class="material-symbols-outlined text-[16px]">history</span>
-                    </div>
-                    <div class="flex-grow min-w-0">
-                        <p class="text-[12px] font-bold truncate w-full pointer-events-none transition-colors item-text">${song.title}</p>
-                        <span class="text-[10px] ${src.colorClass} font-semibold">${src.name}</span>
-                    </div>
-                </div>
-            </div>
-        `;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'relative overflow-hidden rounded-2xl mb-1 group flex-shrink-0';
+
+        const deleteLayer = document.createElement('div');
+        deleteLayer.className = 'absolute inset-y-0 right-0 w-[48px] bg-red-500 rounded-2xl flex items-center justify-center cursor-pointer';
+        deleteLayer.append(createMaterialIcon('delete', 'text-white text-[16px]'));
+        deleteLayer.addEventListener('click', () => deleteFromHistory(song.yt_url));
+
+        const card = document.createElement('div');
+        card.className = 'relative flex items-center gap-2.5 p-2 rounded-2xl cursor-pointer swipe-card z-10 transition-colors list-item';
+        card.dataset.url = song.yt_url || '';
+        card.dataset.title = song.title || '';
+
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon';
+        iconWrap.append(createMaterialIcon('history', 'text-[16px]'));
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'flex-grow min-w-0';
+        const titleEl = document.createElement('p');
+        titleEl.className = 'text-[12px] font-bold truncate w-full pointer-events-none transition-colors item-text';
+        titleEl.textContent = song.title || '';
+        const srcEl = document.createElement('span');
+        srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+        srcEl.textContent = src.name;
+        textWrap.append(titleEl, srcEl);
+
+        card.append(iconWrap, textWrap);
+        wrapper.append(deleteLayer, card);
+        list.append(wrapper);
     });
     setupSwipeListeners();
 }
@@ -1389,58 +1512,58 @@ function updateQueueUI() {
 function renderQueue() {
     const list = document.getElementById('queue-list');
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
 
     if (playlist.length === 0) {
-        return list.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Hàng đợi đang trống</p>`;
+        const empty = document.createElement('p');
+        empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+        empty.textContent = 'Hàng đợi đang trống';
+        list.append(empty);
+        return;
     }
 
     playlist.forEach((song, index) => {
         const isCurrent = index === currentIndex;
-        const activeClass = isCurrent ? "active" : "";
-        let icon = "schedule";
-        let iconClass = "text-slate-400";
-        let badgeHtml = "";
-
-        if (isCurrent) {
-            icon = isPlaying ? "volume_up" : "pause";
-            iconClass = "text-blue-500 font-bold";
-            badgeHtml = `<span class="text-[9px] font-bold text-blue-500 bg-blue-500/10 px-1.5 py-0.5 rounded-full">Đang phát</span>`;
-        } else if (song.status === 'resolving') {
-            icon = "sync";
-            iconClass = "text-amber-500 animate-spin";
-            badgeHtml = `<span class="text-[9px] font-semibold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded-full">Đang nhận diện...</span>`;
-        } else if (song.status === 'failed') {
-            icon = "error_outline";
-            iconClass = "text-red-400";
-            badgeHtml = `<span class="text-[9px] font-semibold text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded-full">Lỗi phát</span>`;
-        } else if (song.audio_url || song.status === 'ready') {
-            icon = index < currentIndex ? "check_circle" : "play_circle";
-            iconClass = index < currentIndex ? "text-emerald-500" : "text-slate-400 hover:text-blue-500";
-            badgeHtml = `<span class="text-[9px] font-semibold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">Sẵn sàng</span>`;
-        } else {
-            icon = "hourglass_empty";
-            iconClass = "text-slate-400";
-            badgeHtml = `<span class="text-[9px] font-semibold text-slate-400 bg-slate-500/10 px-1.5 py-0.5 rounded-full">Chờ nhận diện</span>`;
-        }
-
+        const statusKey = (song.audio_url || song.status === 'ready') ? 'ready' : song.status;
+        const { icon, iconClass, badge } = createQueueStatusBadge(isCurrent, isPlaying, statusKey, index, currentIndex);
         const src = detectSource(song.yt_url);
 
-        list.innerHTML += `
-            <div class="flex items-center gap-2.5 p-2 rounded-2xl transition-colors flex-shrink-0 list-item ${activeClass}">
-                <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon cursor-pointer" onclick="jumpToTrack(${index})">
-                    <span class="material-symbols-outlined text-[16px] ${iconClass}">${icon}</span>
-                </div>
-                <div class="flex-grow min-w-0 cursor-pointer" onclick="jumpToTrack(${index})">
-                    <p class="text-[12px] font-bold truncate w-full transition-colors item-text" title="${song.title}">${index + 1}. ${song.title}</p>
-                    <div class="flex items-center gap-2 mt-0.5">
-                        <span class="text-[10px] ${src.colorClass} font-semibold">${src.name}</span>
-                        ${badgeHtml}
-                    </div>
-                </div>
-                ${index > currentIndex ? `<button onclick="removeFromQueue(${index})" class="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0"><span class="material-symbols-outlined text-[15px]">close</span></button>` : ''}
-            </div>
-        `;
+        const row = document.createElement('div');
+        row.className = `flex items-center gap-2.5 p-2 rounded-2xl transition-colors flex-shrink-0 list-item ${isCurrent ? 'active' : ''}`;
+
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon cursor-pointer';
+        iconWrap.append(createMaterialIcon(icon, `text-[16px] ${iconClass}`));
+        iconWrap.addEventListener('click', () => jumpToTrack(index));
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'flex-grow min-w-0 cursor-pointer';
+        textWrap.addEventListener('click', () => jumpToTrack(index));
+
+        const titleEl = document.createElement('p');
+        titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+        titleEl.title = song.title || '';
+        titleEl.textContent = `${index + 1}. ${song.title || ''}`;
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'flex items-center gap-2 mt-0.5';
+        const srcEl = document.createElement('span');
+        srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+        srcEl.textContent = src.name;
+        metaRow.append(srcEl, badge);
+        textWrap.append(titleEl, metaRow);
+
+        row.append(iconWrap, textWrap);
+
+        if (index > currentIndex) {
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0';
+            removeBtn.append(createMaterialIcon('close', 'text-[15px]'));
+            removeBtn.addEventListener('click', () => removeFromQueue(index));
+            row.append(removeBtn);
+        }
+
+        list.append(row);
     });
 }
 
@@ -1535,7 +1658,9 @@ audioPlayer.addEventListener('error', (e) => {
 
 
 window.addEventListener('unload', () => {
-    navigator.sendBeacon('/api/shutdown');
+    if (_myRole !== 'remote') {
+        navigator.sendBeacon('/api/shutdown');
+    }
 });
 
 // ================= FULLSCREEN =================
@@ -1909,10 +2034,9 @@ function broadcastState() {
 function applyRemoteState(state) {
     if (!state) return;
 
-    // Update playing state
     if (state.currentSong) {
-        songTitle.innerText = state.currentSong.title;
-        albumArt.src = state.currentSong.thumbnail || 'https://via.placeholder.com/150?text=Trống';
+        songTitle.innerText = state.currentSong.title || 'Chưa có bài hát';
+        albumArt.src = safeMediaSrc(state.currentSong.thumbnail, 'https://via.placeholder.com/150?text=Trống');
 
         const src = detectSource(state.currentSong.yt_url);
         if (trackSourceTag) {
@@ -1993,81 +2117,95 @@ let _remoteFavAlbums = [];
 function renderRemoteQueue(queue) {
     const list = document.getElementById('queue-list');
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
 
     if (queue.length === 0) {
-        list.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Hàng đợi đang trống</p>`;
+        const empty = document.createElement('p');
+        empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+        empty.textContent = 'Hàng đợi đang trống';
+        list.append(empty);
         return;
     }
 
     queue.forEach((song, index) => {
-        const isCurrent = song.isCurrent;
-        const activeClass = isCurrent ? 'active' : '';
-        let icon = 'schedule';
-        let iconClass = 'text-slate-400';
-        let badgeHtml = '';
+        const isCurrent = Boolean(song.isCurrent);
+        const { icon, iconClass, badge } = createQueueStatusBadge(isCurrent, isPlaying, song.status, index, currentIndex);
+        const src = detectSource(song.yt_url);
 
-        if (isCurrent) {
-            icon = isPlaying ? 'volume_up' : 'pause';
-            iconClass = 'text-blue-500 font-bold';
-            badgeHtml = `<span class="text-[9px] font-bold text-blue-500 bg-blue-500/10 px-1.5 py-0.5 rounded-full">Đang phát</span>`;
-        } else if (song.status === 'resolving') {
-            icon = 'sync'; iconClass = 'text-amber-500 animate-spin';
-            badgeHtml = `<span class="text-[9px] font-semibold text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded-full">Đang nhận diện...</span>`;
-        } else if (song.status === 'failed') {
-            icon = 'error_outline'; iconClass = 'text-red-400';
-            badgeHtml = `<span class="text-[9px] font-semibold text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded-full">Lỗi phát</span>`;
-        } else if (song.status === 'ready') {
-            icon = isCurrent ? 'volume_up' : (index < currentIndex ? 'check_circle' : 'play_circle');
-            iconClass = index < currentIndex ? 'text-emerald-500' : 'text-slate-400';
-            badgeHtml = `<span class="text-[9px] font-semibold text-emerald-500 bg-emerald-500/10 px-1.5 py-0.5 rounded-full">Sẵn sàng</span>`;
-        } else {
-            icon = 'hourglass_empty'; iconClass = 'text-slate-400';
-            badgeHtml = `<span class="text-[9px] font-semibold text-slate-400 bg-slate-500/10 px-1.5 py-0.5 rounded-full">Chờ nhận diện</span>`;
+        const row = document.createElement('div');
+        row.className = `flex items-center gap-2.5 p-2 rounded-2xl transition-colors flex-shrink-0 list-item ${isCurrent ? 'active' : ''}`;
+
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon cursor-pointer';
+        iconWrap.append(createMaterialIcon(icon, `text-[16px] ${iconClass}`));
+        iconWrap.addEventListener('click', () => remoteCmd('jumpToTrack', { index }));
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'flex-grow min-w-0 cursor-pointer';
+        textWrap.addEventListener('click', () => remoteCmd('jumpToTrack', { index }));
+
+        const titleEl = document.createElement('p');
+        titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+        titleEl.title = song.title || '';
+        titleEl.textContent = `${index + 1}. ${song.title || ''}`;
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'flex items-center gap-2 mt-0.5';
+        const srcEl = document.createElement('span');
+        srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+        srcEl.textContent = src.name;
+        metaRow.append(srcEl, badge);
+        textWrap.append(titleEl, metaRow);
+
+        row.append(iconWrap, textWrap);
+
+        if (index > currentIndex) {
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0';
+            removeBtn.append(createMaterialIcon('close', 'text-[15px]'));
+            removeBtn.addEventListener('click', () => remoteCmd('removeFromQueue', { index }));
+            row.append(removeBtn);
         }
 
-        const src = detectSource(song.yt_url);
-        list.innerHTML += `
-            <div class="flex items-center gap-2.5 p-2 rounded-2xl transition-colors flex-shrink-0 list-item ${activeClass}">
-                <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon cursor-pointer" onclick="remoteCmd('jumpToTrack', {index: ${index}})">
-                    <span class="material-symbols-outlined text-[16px] ${iconClass}">${icon}</span>
-                </div>
-                <div class="flex-grow min-w-0 cursor-pointer" onclick="remoteCmd('jumpToTrack', {index: ${index}})">
-                    <p class="text-[12px] font-bold truncate w-full transition-colors item-text" title="${song.title}">${index + 1}. ${song.title}</p>
-                    <div class="flex items-center gap-2 mt-0.5">
-                        <span class="text-[10px] ${src.colorClass} font-semibold">${src.name}</span>
-                        ${badgeHtml}
-                    </div>
-                </div>
-                ${index > currentIndex ? `<button onclick="remoteCmd('removeFromQueue', {index: ${index}})" class="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex-shrink-0"><span class="material-symbols-outlined text-[15px]">close</span></button>` : ''}
-            </div>
-        `;
+        list.append(row);
     });
 }
 
 function renderRemoteHistory(histList) {
     const list = document.getElementById('history-list');
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
 
     if (histList.length === 0) {
-        list.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Lịch sử đang trống</p>`;
+        const empty = document.createElement('p');
+        empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+        empty.textContent = 'Lịch sử đang trống';
+        list.append(empty);
         return;
     }
 
     [...histList].reverse().forEach(song => {
         const src = detectSource(song.yt_url);
-        list.innerHTML += `
-            <div class="flex items-center gap-2.5 p-2 rounded-2xl cursor-pointer transition-colors flex-shrink-0 list-item" onclick="remoteAddLink('${song.yt_url}', true)">
-                <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon">
-                    <span class="material-symbols-outlined text-[16px]">history</span>
-                </div>
-                <div class="flex-grow min-w-0">
-                    <p class="text-[12px] font-bold truncate w-full transition-colors item-text">${song.title}</p>
-                    <span class="text-[10px] ${src.colorClass} font-semibold">${src.name}</span>
-                </div>
-            </div>
-        `;
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2.5 p-2 rounded-2xl cursor-pointer transition-colors flex-shrink-0 list-item';
+        row.addEventListener('click', () => remoteAddLink(song.yt_url, true));
+
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors item-icon';
+        iconWrap.append(createMaterialIcon('history', 'text-[16px]'));
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'flex-grow min-w-0';
+        const titleEl = document.createElement('p');
+        titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+        titleEl.textContent = song.title || '';
+        const srcEl = document.createElement('span');
+        srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+        srcEl.textContent = src.name;
+        textWrap.append(titleEl, srcEl);
+
+        row.append(iconWrap, textWrap);
+        list.append(row);
     });
 }
 
@@ -2078,45 +2216,73 @@ function renderRemoteFavorites() {
     const listAlbums = document.getElementById('fav-albums-list');
 
     if (listSingles) {
-        listSingles.innerHTML = '';
+        listSingles.replaceChildren();
         if (_remoteFavSingles.length === 0) {
-            listSingles.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Chưa thả tim bài hát nào.</p>`;
+            const empty = document.createElement('p');
+            empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+            empty.textContent = 'Chưa thả tim bài hát nào.';
+            listSingles.append(empty);
         } else {
             [..._remoteFavSingles].reverse().forEach(song => {
                 const src = detectSource(song.yt_url);
-                listSingles.innerHTML += `
-                    <div class="flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item" onclick="remoteAddLink('${song.yt_url}', true)">
-                        <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 item-icon" style="color: #ef4444; background: rgba(239, 68, 68, 0.1);">
-                            <span class="material-symbols-outlined text-[16px]">favorite</span>
-                        </div>
-                        <div class="flex-grow min-w-0">
-                            <p class="text-[12px] font-bold truncate w-full transition-colors item-text">${song.title}</p>
-                            <span class="text-[10px] ${src.colorClass} font-semibold">${src.name}</span>
-                        </div>
-                    </div>
-                `;
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item';
+                row.addEventListener('click', () => remoteAddLink(song.yt_url, true));
+
+                const iconWrap = document.createElement('div');
+                iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 item-icon';
+                iconWrap.style.color = '#ef4444';
+                iconWrap.style.background = 'rgba(239, 68, 68, 0.1)';
+                iconWrap.append(createMaterialIcon('favorite', 'text-[16px]'));
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'flex-grow min-w-0';
+                const titleEl = document.createElement('p');
+                titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+                titleEl.textContent = song.title || '';
+                const srcEl = document.createElement('span');
+                srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+                srcEl.textContent = src.name;
+                textWrap.append(titleEl, srcEl);
+
+                row.append(iconWrap, textWrap);
+                listSingles.append(row);
             });
         }
     }
 
     if (listAlbums) {
-        listAlbums.innerHTML = '';
+        listAlbums.replaceChildren();
         if (_remoteFavAlbums.length === 0) {
-            listAlbums.innerHTML = `<p class="text-[12px] font-semibold text-center mt-6 sub-text">Chưa lưu Album nào.</p>`;
+            const empty = document.createElement('p');
+            empty.className = 'text-[12px] font-semibold text-center mt-6 sub-text';
+            empty.textContent = 'Chưa lưu Album nào.';
+            listAlbums.append(empty);
         } else {
             [..._remoteFavAlbums].reverse().forEach(album => {
                 const src = detectSource(album.yt_url);
-                listAlbums.innerHTML += `
-                    <div class="flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item" onclick="remoteAddLink('${album.yt_url}', true)">
-                        <div class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 item-icon" style="color: #3b82f6; background: rgba(59, 130, 246, 0.1);">
-                            <span class="material-symbols-outlined text-[16px]">album</span>
-                        </div>
-                        <div class="flex-grow min-w-0">
-                            <p class="text-[12px] font-bold truncate w-full transition-colors item-text">${album.title}</p>
-                            <span class="text-[10px] ${src.colorClass} font-semibold">${src.name} ${album.trackCount ? `· ${album.trackCount} bài` : ''}</span>
-                        </div>
-                    </div>
-                `;
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-2.5 cursor-pointer p-2 rounded-2xl transition-colors flex-shrink-0 list-item';
+                row.addEventListener('click', () => remoteAddLink(album.yt_url, true));
+
+                const iconWrap = document.createElement('div');
+                iconWrap.className = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 item-icon';
+                iconWrap.style.color = '#3b82f6';
+                iconWrap.style.background = 'rgba(59, 130, 246, 0.1)';
+                iconWrap.append(createMaterialIcon('album', 'text-[16px]'));
+
+                const textWrap = document.createElement('div');
+                textWrap.className = 'flex-grow min-w-0';
+                const titleEl = document.createElement('p');
+                titleEl.className = 'text-[12px] font-bold truncate w-full transition-colors item-text';
+                titleEl.textContent = album.title || '';
+                const srcEl = document.createElement('span');
+                srcEl.className = `text-[10px] ${src.colorClass} font-semibold`;
+                srcEl.textContent = album.trackCount ? `${src.name} · ${album.trackCount} bài` : src.name;
+                textWrap.append(titleEl, srcEl);
+
+                row.append(iconWrap, textWrap);
+                listAlbums.append(row);
             });
         }
     }
@@ -2167,8 +2333,9 @@ function executeCommand(payload) {
 }
 
 function executeAddLink(payload) {
+    if (!payload || !isSafeHttpUrl(payload.url)) return;
     const inputEl = document.getElementById('yt-link');
-    if (inputEl) inputEl.value = payload.url || '';
+    if (inputEl) inputEl.value = payload.url.trim();
     processLink(payload.playImmediately !== false);
 }
 

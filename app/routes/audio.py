@@ -1,7 +1,7 @@
 """API routes for audio track extraction, playlist expansion, and proxy streaming."""
 
-from urllib.parse import quote
 from typing import AsyncGenerator
+from urllib.parse import quote, urljoin
 
 import httpx
 import yt_dlp
@@ -9,12 +9,57 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from app.core.logging import logger
+from app.core.security import validate_public_http_url
 from app.models.audio import AudioResponse, PlaylistResponse, ResolveResponse
 from app.services.audio_service import audio_service
 
 router = APIRouter(prefix="/api")
 
 STREAM_CLIENT_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
+MAX_UPSTREAM_REDIRECTS: int = 5
+REDIRECT_STATUS_CODES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+SKIPPED_UPSTREAM_HEADERS: frozenset[str] = frozenset({
+    "host",
+    "connection",
+    "transfer-encoding",
+    "content-length",
+})
+
+
+def _build_upstream_headers(info: dict, range_header: str | None) -> dict[str, str]:
+    """Builds filtered upstream request headers from extraction metadata."""
+    upstream_headers: dict[str, str] = {}
+    for key, value in info.get("http_headers", {}).items():
+        if key.lower() not in SKIPPED_UPSTREAM_HEADERS:
+            upstream_headers[key] = value
+    if range_header:
+        upstream_headers["Range"] = range_header
+    return upstream_headers
+
+
+async def _send_validated_stream_request(
+    client: httpx.AsyncClient,
+    upstream_url: str,
+    headers: dict[str, str],
+) -> httpx.Response:
+    """Sends a streaming GET request while validating every redirect hop against SSRF."""
+    current_url = validate_public_http_url(upstream_url, require_dns=True)
+    for _ in range(MAX_UPSTREAM_REDIRECTS + 1):
+        request = client.build_request("GET", current_url, headers=headers)
+        response = await client.send(request, stream=True)
+        if response.status_code not in REDIRECT_STATUS_CODES:
+            return response
+
+        location = response.headers.get("location")
+        await response.aclose()
+        if not location:
+            raise ValueError("Máy chủ nguồn chuyển hướng không hợp lệ.")
+        current_url = validate_public_http_url(
+            urljoin(current_url, location),
+            require_dns=True,
+        )
+
+    raise ValueError("Máy chủ nguồn chuyển hướng quá số lần cho phép.")
 
 
 @router.get("/resolve", response_model=ResolveResponse)
@@ -28,7 +73,8 @@ async def resolve_url(url: str) -> JSONResponse:
         JSONResponse containing ResolveResponse payload.
     """
     try:
-        result = await audio_service.resolve_url(url)
+        safe_url = validate_public_http_url(url)
+        result = await audio_service.resolve_url(safe_url)
         return JSONResponse(result)
     except (yt_dlp.utils.DownloadError, ValueError) as exc:
         logger.error("Lỗi resolve url=%s: %s", url, exc)
@@ -39,10 +85,9 @@ async def resolve_url(url: str) -> JSONResponse:
     except Exception as exc:
         logger.exception("Lỗi bất ngờ khi resolve url=%s: %s", url, exc)
         return JSONResponse(
-            {"status": "error", "type": "error", "message": f"Lỗi nhận diện liên kết: {exc}"},
+            {"status": "error", "type": "error", "message": "Đã xảy ra lỗi hệ thống khi nhận diện liên kết."},
             status_code=500,
         )
-
 
 
 @router.get("/get_audio", response_model=AudioResponse)
@@ -58,8 +103,9 @@ async def get_audio(url: str) -> JSONResponse:
         JSONResponse with title, proxy audio_url, and thumbnail.
     """
     try:
-        info = await audio_service.extract_audio_info(url)
-        stream_url = f"/api/stream?url={quote(url, safe='')}"
+        safe_url = validate_public_http_url(url)
+        info = await audio_service.extract_audio_info(safe_url)
+        stream_url = f"/api/stream?url={quote(safe_url, safe='')}"
 
         return JSONResponse({
             "status": "success",
@@ -77,7 +123,7 @@ async def get_audio(url: str) -> JSONResponse:
     except KeyError as exc:
         logger.error("Thiếu trường dữ liệu trong audio info url=%s: %s", url, exc)
         return JSONResponse(
-            {"status": "error", "message": f"Thiếu trường dữ liệu: {exc}"},
+            {"status": "error", "message": "Dữ liệu nguồn âm thanh không đầy đủ."},
             status_code=500,
         )
 
@@ -93,7 +139,8 @@ async def get_playlist(url: str) -> JSONResponse:
         JSONResponse with list of tracks.
     """
     try:
-        result: PlaylistResponse = await audio_service.extract_playlist_info(url)
+        safe_url = validate_public_http_url(url)
+        result: PlaylistResponse = await audio_service.extract_playlist_info(safe_url)
         return JSONResponse(result.model_dump())
     except (yt_dlp.utils.DownloadError, ValueError) as exc:
         logger.error("Lỗi trích xuất playlist url=%s: %s", url, exc)
@@ -104,7 +151,7 @@ async def get_playlist(url: str) -> JSONResponse:
     except Exception as exc:
         logger.exception("Lỗi bất ngờ khi xử lý playlist url=%s: %s", url, exc)
         return JSONResponse(
-            {"status": "error", "message": f"Lỗi xử lý playlist: {exc}"},
+            {"status": "error", "message": "Đã xảy ra lỗi hệ thống khi xử lý playlist."},
             status_code=500,
         )
 
@@ -120,43 +167,31 @@ async def stream_audio(url: str, request: Request) -> Response:
     Returns:
         StreamingResponse with audio data or error JSONResponse.
     """
+    client: httpx.AsyncClient | None = None
+    response: httpx.Response | None = None
+    handed_off = False
     try:
-        info = audio_service.get_cached(url)
+        safe_url = validate_public_http_url(url)
+        info = audio_service.get_cached(safe_url)
         if not info:
-            info = await audio_service.extract_audio_info(url)
+            info = await audio_service.extract_audio_info(safe_url)
 
         upstream_url = info["audio_url"]
-
-        # Forward full upstream headers from yt-dlp
-        upstream_headers: dict[str, str] = {}
-        for k, v in info.get("http_headers", {}).items():
-            if k.lower() != "host":
-                upstream_headers[k] = v
-
         range_header = request.headers.get("range")
-        if range_header:
-            upstream_headers["Range"] = range_header
+        upstream_headers = _build_upstream_headers(info, range_header)
 
-        client = httpx.AsyncClient(timeout=STREAM_CLIENT_TIMEOUT, follow_redirects=True)
-        upstream_req = client.build_request("GET", upstream_url, headers=upstream_headers)
-        response = await client.send(upstream_req, stream=True)
+        client = httpx.AsyncClient(timeout=STREAM_CLIENT_TIMEOUT, follow_redirects=False)
+        response = await _send_validated_stream_request(client, upstream_url, upstream_headers)
 
-        # Handle expired playback links by auto-refreshing once
         if response.status_code in (403, 410):
-            logger.warning("Upstream URL trả HTTP %s, đang tự động nạp luồng mới cho url=%s", response.status_code, url)
+            logger.warning("Upstream URL trả HTTP %s, đang tự động nạp luồng mới cho url=%s", response.status_code, safe_url)
             await response.aclose()
-            audio_service.invalidate_cache(url)
-            info = await audio_service.extract_audio_info(url, force_refresh=True)
+            response = None
+            audio_service.invalidate_cache(safe_url)
+            info = await audio_service.extract_audio_info(safe_url, force_refresh=True)
             upstream_url = info["audio_url"]
-            upstream_headers.clear()
-            for k, v in info.get("http_headers", {}).items():
-                if k.lower() != "host":
-                    upstream_headers[k] = v
-            if range_header:
-                upstream_headers["Range"] = range_header
-
-            upstream_req = client.build_request("GET", upstream_url, headers=upstream_headers)
-            response = await client.send(upstream_req, stream=True)
+            upstream_headers = _build_upstream_headers(info, range_header)
+            response = await _send_validated_stream_request(client, upstream_url, upstream_headers)
 
         upstream_ext = str(info.get("ext", "")).lower()
         upstream_ct = response.headers.get("content-type", "")
@@ -176,15 +211,18 @@ async def stream_audio(url: str, request: Request) -> Response:
         else:
             content_type = "audio/webm"
 
+        active_response = response
+        active_client = client
+
         async def _generate_chunks() -> AsyncGenerator[bytes, None]:
             try:
-                async for chunk in response.aiter_bytes(chunk_size=65536):
+                async for chunk in active_response.aiter_bytes(chunk_size=65536):
                     yield chunk
             except (httpx.ReadError, httpx.RemoteProtocolError):
-                logger.debug("Stream ngắt kết nối client cho url=%s", url)
+                logger.debug("Stream ngắt kết nối client cho url=%s", safe_url)
             finally:
-                await response.aclose()
-                await client.aclose()
+                await active_response.aclose()
+                await active_client.aclose()
 
         resp_headers: dict[str, str] = {"accept-ranges": "bytes"}
         if "content-length" in response.headers:
@@ -196,6 +234,7 @@ async def stream_audio(url: str, request: Request) -> Response:
         if range_header and stream_status == 200 and "content-range" in resp_headers:
             stream_status = 206
 
+        handed_off = True
         return StreamingResponse(
             _generate_chunks(),
             status_code=stream_status,
@@ -203,6 +242,12 @@ async def stream_audio(url: str, request: Request) -> Response:
             headers=resp_headers,
         )
 
+    except ValueError as exc:
+        logger.warning("Liên kết stream bị từ chối url=%s: %s", url, exc)
+        return JSONResponse(
+            {"status": "error", "message": str(exc)},
+            status_code=400,
+        )
     except httpx.HTTPStatusError as exc:
         logger.error("Upstream trả mã lỗi HTTP %s cho url=%s", exc.response.status_code, url)
         return JSONResponse(
@@ -218,6 +263,12 @@ async def stream_audio(url: str, request: Request) -> Response:
     except Exception as exc:
         logger.exception("Lỗi proxy stream url=%s: %s", url, exc)
         return JSONResponse(
-            {"status": "error", "message": f"Lỗi truyền tải luồng âm thanh: {exc}"},
+            {"status": "error", "message": "Đã xảy ra lỗi khi truyền tải luồng âm thanh."},
             status_code=500,
         )
+    finally:
+        if not handed_off:
+            if response is not None:
+                await response.aclose()
+            if client is not None:
+                await client.aclose()

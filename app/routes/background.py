@@ -6,10 +6,24 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from app.config import BACKGROUND_DIR
 from app.core.logging import logger
 from app.models.background import BackgroundActionResponse, BackgroundInfo
-from app.services.background_service import BackgroundService
+from app.services.background_service import BackgroundService, MAX_BACKGROUND_SIZE_BYTES
 
 router = APIRouter(prefix="/api/background")
 background_service = BackgroundService(storage_dir=BACKGROUND_DIR)
+UPLOAD_CHUNK_SIZE: int = 65536
+
+
+async def _read_bounded_upload(file: UploadFile, max_bytes: int) -> bytes:
+    """Reads an uploaded file in bounded chunks to prevent memory exhaustion."""
+    buffer = bytearray()
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        buffer.extend(chunk)
+        if len(buffer) > max_bytes:
+            raise OverflowError("Dung lượng tệp vượt quá giới hạn cho phép.")
+    return bytes(buffer)
 
 
 @router.post("", response_model=BackgroundActionResponse)
@@ -23,7 +37,7 @@ async def upload_background(file: UploadFile = File(...)) -> JSONResponse:
         JSONResponse with upload result status and image metadata.
     """
     try:
-        content = await file.read()
+        content = await _read_bounded_upload(file, MAX_BACKGROUND_SIZE_BYTES)
         info = await background_service.save_background(
             filename=file.filename or "wallpaper.jpg",
             content=content,
@@ -33,6 +47,13 @@ async def upload_background(file: UploadFile = File(...)) -> JSONResponse:
             "message": "Cập nhật hình nền thành công.",
             "data": info.model_dump(),
         })
+    except OverflowError:
+        max_mb = MAX_BACKGROUND_SIZE_BYTES // (1024 * 1024)
+        logger.warning("Tệp hình nền vượt quá giới hạn %dMB.", max_mb)
+        return JSONResponse(
+            {"status": "error", "message": f"Dung lượng tệp vượt quá giới hạn cho phép ({max_mb}MB)."},
+            status_code=413,
+        )
     except ValueError as exc:
         logger.warning("Dữ liệu ảnh không hợp lệ: %s", exc)
         return JSONResponse(

@@ -163,7 +163,11 @@ class BackgroundService:
             with self.metadata_file.open("r", encoding="utf-8") as meta_handle:
                 data = json.load(meta_handle)
             metadata = BackgroundMetadata.model_validate(data)
-            target_path = self.storage_dir / metadata.stored_filename
+            storage_root = self.storage_dir.resolve()
+            target_path = (self.storage_dir / Path(metadata.stored_filename).name).resolve()
+            if target_path.parent != storage_root:
+                logger.warning("Phát hiện đường dẫn hình nền ngoài thư mục lưu trữ: %s", target_path)
+                return None
             if target_path.exists() and target_path.is_file():
                 return target_path, metadata.mime_type
             return None

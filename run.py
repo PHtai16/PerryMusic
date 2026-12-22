@@ -19,22 +19,30 @@ def get_lan_ip() -> str:
 
 
 def free_port(port: int = 6868) -> None:
-    """Tự động giải phóng cổng mạng nếu có tiến trình ngầm cũ chiếm giữ."""
+    """Frees the specified TCP port by terminating any listening process safely."""
+    if not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError(f"Cổng mạng không hợp lệ: {port}")
+
+    target_suffix = f":{port}"
     try:
         result = subprocess.run(
-            f"netstat -ano | findstr :{port}",
-            shell=True,
+            ["netstat", "-ano"],
             capture_output=True,
             text=True,
+            check=False,
         )
-        for line in result.stdout.strip().splitlines():
-            if "LISTENING" in line:
-                parts = line.split()
-                if len(parts) >= 5:
-                    pid = parts[-1]
-                    subprocess.run(f"taskkill /f /pid {pid}", shell=True, capture_output=True)
-    except Exception:
-        pass
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[3] == "LISTENING" and parts[1].endswith(target_suffix):
+                pid = parts[4]
+                if pid.isdigit() and int(pid) > 0:
+                    subprocess.run(
+                        ["taskkill", "/f", "/pid", pid],
+                        capture_output=True,
+                        check=False,
+                    )
+    except OSError:
+        return
 
 
 def open_browser() -> None:

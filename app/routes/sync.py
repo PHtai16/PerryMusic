@@ -1,27 +1,47 @@
 """WebSocket sync route for multi-device remote control."""
 
-import asyncio
-import logging
 from enum import Enum
+import logging
+from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
+
+from app.core.security import is_same_origin_websocket, validate_public_http_url
 
 logger = logging.getLogger("perry.sync")
 
 router = APIRouter()
 
+MAX_REMOTES: int = 20
+ALLOWED_REMOTE_ACTIONS: frozenset[str] = frozenset({
+    "togglePlay",
+    "nextSong",
+    "prevSong",
+    "changeVolume",
+    "seek",
+    "toggleLoop",
+    "toggleLike",
+    "toggleTheme",
+    "clearQueue",
+    "clearHistory",
+    "jumpToTrack",
+    "removeFromQueue",
+})
+
 
 class ClientRole(str, Enum):
     """Role of a connected WebSocket client."""
+
     HOST = "host"
     REMOTE = "remote"
 
 
 class SyncMessage(BaseModel):
     """Message exchanged over the sync WebSocket."""
-    type: str
-    payload: dict = {}
+
+    type: str = Field(..., min_length=1, max_length=64)
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 class ConnectionManager:
@@ -30,7 +50,7 @@ class ConnectionManager:
     def __init__(self) -> None:
         self.host: WebSocket | None = None
         self.remotes: list[WebSocket] = []
-        self._last_state: dict = {}
+        self._last_state: dict[str, Any] = {}
 
     @property
     def host_connected(self) -> bool:
@@ -52,12 +72,11 @@ class ConnectionManager:
             ws.client.host if ws.client else "unknown",
             len(self.remotes),
         )
-        # Send last known state so the remote UI is immediately in sync
         if self._last_state:
             try:
                 await ws.send_json({"type": "state_sync", "payload": self._last_state})
             except Exception:
-                pass
+                logger.debug("Failed to push initial state_sync to remote")
 
     def disconnect(self, ws: WebSocket) -> None:
         """Remove a disconnected WebSocket."""
@@ -68,7 +87,7 @@ class ConnectionManager:
             self.remotes.remove(ws)
             logger.info("Remote disconnected (remaining: %d)", len(self.remotes))
 
-    async def send_to_host(self, message: dict) -> None:
+    async def send_to_host(self, message: dict[str, Any]) -> None:
         """Forward a command from a remote to the host."""
         if self.host:
             try:
@@ -76,7 +95,7 @@ class ConnectionManager:
             except Exception:
                 logger.warning("Failed to send command to host")
 
-    async def broadcast_to_remotes(self, message: dict) -> None:
+    async def broadcast_to_remotes(self, message: dict[str, Any]) -> None:
         """Broadcast a state update from the host to all remotes."""
         if message.get("type") == "state_sync":
             self._last_state = message.get("payload", {})
@@ -88,15 +107,16 @@ class ConnectionManager:
             except Exception:
                 stale.append(remote)
         for ws in stale:
-            self.remotes.remove(ws)
+            if ws in self.remotes:
+                self.remotes.remove(ws)
 
-    async def broadcast_to_all(self, message: dict) -> None:
+    async def broadcast_to_all(self, message: dict[str, Any]) -> None:
         """Broadcast a message to host and all remotes."""
         if self.host:
             try:
                 await self.host.send_json(message)
             except Exception:
-                pass
+                logger.debug("Failed to broadcast message to host")
         await self.broadcast_to_remotes(message)
 
 
@@ -108,40 +128,68 @@ async def websocket_sync(ws: WebSocket) -> None:
     """WebSocket endpoint for host/remote synchronization.
 
     First client becomes host, subsequent clients become remotes.
-    Host sends state updates, remotes send commands.
+    Host sends state updates, remotes send validated commands.
     """
-    # Determine role: first connection = host, rest = remote
+    origin = ws.headers.get("origin")
+    host = ws.headers.get("host")
+    if not is_same_origin_websocket(origin, host):
+        logger.warning("Từ chối kết nối WebSocket khác nguồn origin=%s host=%s", origin, host)
+        await ws.close(code=1008)
+        return
+
     if not manager.host_connected:
         role = ClientRole.HOST
         await manager.connect_host(ws)
         await ws.send_json({"type": "role_assigned", "payload": {"role": "host"}})
     else:
+        if len(manager.remotes) >= MAX_REMOTES:
+            logger.warning("Từ chối remote mới vì đã đạt giới hạn %d kết nối.", MAX_REMOTES)
+            await ws.close(code=1013)
+            return
         role = ClientRole.REMOTE
         await manager.connect_remote(ws)
         await ws.send_json({"type": "role_assigned", "payload": {"role": "remote"}})
 
     try:
         while True:
-            data = await ws.receive_json()
-            msg_type = data.get("type", "")
+            raw_data = await ws.receive_json()
+            try:
+                message = SyncMessage.model_validate(raw_data)
+            except ValidationError:
+                logger.warning("Bỏ qua thông điệp WebSocket không hợp lệ từ %s", role.value)
+                continue
+
+            msg_type = message.type
+            payload = message.payload
 
             if role == ClientRole.HOST:
-                # Host sends state updates → broadcast to all remotes
-                if msg_type == "state_sync":
-                    await manager.broadcast_to_remotes(data)
-                elif msg_type == "toast":
-                    await manager.broadcast_to_remotes(data)
+                if msg_type in ("state_sync", "toast"):
+                    await manager.broadcast_to_remotes(message.model_dump())
             elif role == ClientRole.REMOTE:
-                # Remote sends commands → forward to host
                 if msg_type == "command":
-                    await manager.send_to_host(data)
+                    action = payload.get("action")
+                    if isinstance(action, str) and action in ALLOWED_REMOTE_ACTIONS:
+                        await manager.send_to_host(message.model_dump())
+                    else:
+                        logger.warning("Từ chối lệnh remote không hợp lệ: %s", action)
                 elif msg_type == "add_link":
-                    # Remote wants to add a song/playlist link
-                    await manager.send_to_host(data)
+                    raw_url = payload.get("url", "")
+                    try:
+                        safe_url = validate_public_http_url(raw_url)
+                    except ValueError as exc:
+                        logger.warning("Từ chối add_link không an toàn từ remote: %s", exc)
+                        continue
+                    sanitized = {
+                        "type": "add_link",
+                        "payload": {
+                            "url": safe_url,
+                            "playImmediately": bool(payload.get("playImmediately", True)),
+                        },
+                    }
+                    await manager.send_to_host(sanitized)
 
     except WebSocketDisconnect:
         manager.disconnect(ws)
-        # If host disconnects, notify remotes
         if role == ClientRole.HOST:
             await manager.broadcast_to_remotes({
                 "type": "host_disconnected",

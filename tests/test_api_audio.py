@@ -29,7 +29,7 @@ def test_api_get_audio_failure() -> None:
     """Tests /api/get_audio returns 400 when extraction fails."""
     with patch("app.routes.audio.audio_service.extract_audio_info", side_effect=ValueError("Invalid URL")):
         client = TestClient(app)
-        response = client.get("/api/get_audio?url=bad_url")
+        response = client.get("/api/get_audio?url=https://example.com/bad_url")
         assert response.status_code == 400
         data = response.json()
         assert data["status"] == "error"

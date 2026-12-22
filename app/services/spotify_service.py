@@ -7,6 +7,7 @@ import re
 import httpx
 
 from app.core.logging import logger
+from app.core.security import validate_public_http_url
 from app.models.audio import AudioTrack, PlaylistResponse
 
 SPOTIFY_DOMAINS: set[str] = {"open.spotify.com", "spotify.link", "spotify.com"}
@@ -23,7 +24,8 @@ def is_spotify_url(url: str) -> bool:
     """
     try:
         parsed = urlparse(url)
-        return any(domain in parsed.netloc.lower() for domain in SPOTIFY_DOMAINS)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        return host in SPOTIFY_DOMAINS or host.endswith(".spotify.com")
     except ValueError:
         return False
 
@@ -115,6 +117,7 @@ class SpotifyService:
         Raises:
             ValueError: If URL is invalid or metadata extraction fails.
         """
+        url = validate_public_http_url(url)
         parsed = parse_spotify_url_type_and_id(url)
         if not parsed or parsed[0] != "track":
             raise ValueError("URL không phải là một Spotify track hợp lệ.")
@@ -158,6 +161,7 @@ class SpotifyService:
         Raises:
             ValueError: If extraction or parsing fails.
         """
+        url = validate_public_http_url(url)
         parsed = parse_spotify_url_type_and_id(url)
         if not parsed or parsed[0] not in ("album", "playlist"):
             raise ValueError("URL không phải là một Spotify album hoặc playlist hợp lệ.")

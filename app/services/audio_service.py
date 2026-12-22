@@ -6,6 +6,7 @@ import re
 import yt_dlp
 
 from app.core.logging import logger
+from app.core.security import validate_public_http_url
 from app.models.audio import AudioTrack, PlaylistResponse
 from app.services.spotify_service import (
     is_spotify_url,
@@ -51,8 +52,6 @@ YDL_OPTS: dict[str, Any] = {
     "skip_download": True,
     "remote_components": ["ejs:github"],
     "socket_timeout": 10,
-    "nocheckcertificate": True,
-    "prefer_insecure": True,
     "geo_bypass": True,
     "logger": YtdlLogger(),
     "extractor_args": {
@@ -161,12 +160,13 @@ class AudioService:
             ValueError: If URL cannot be resolved.
             yt_dlp.utils.DownloadError: If download fails.
         """
+        url = validate_public_http_url(url)
+
         if not force_refresh:
             cached = self.get_cached(url)
             if cached:
                 return cached
 
-        # Case 1: Direct audio file
         if DIRECT_AUDIO_REGEX.search(url):
             filename = url.split("/")[-1].split("?")[0]
             info = {
@@ -179,7 +179,6 @@ class AudioService:
             self.set_cached(url, info)
             return info
 
-        # Case 2: Spotify track
         if is_spotify_url(url):
             parsed = parse_spotify_url_type_and_id(url)
             if parsed and parsed[0] == "track":
@@ -193,7 +192,6 @@ class AudioService:
                 self.set_cached(url, stream_info)
                 return stream_info
 
-        # Case 3: Standard yt-dlp supported source (YouTube, SoundCloud, Bandcamp, Mixcloud, etc.)
         info = await asyncio.to_thread(self._extract_ydl, url)
         self.set_cached(url, info)
         return info
@@ -257,6 +255,8 @@ class AudioService:
         Raises:
             ValueError: If URL cannot be extracted.
         """
+        url = validate_public_http_url(url)
+
         if is_spotify_url(url):
             return await spotify_service.get_playlist_or_album(url)
 
@@ -290,7 +290,8 @@ class AudioService:
         Returns:
             Dictionary matching ResolveResponse fields.
         """
-        # Case 1: Direct media files
+        url = validate_public_http_url(url)
+
         if DIRECT_AUDIO_REGEX.search(url):
             info = await self.extract_audio_info(url)
             stream_url = f"/api/stream?url={quote(url, safe='')}"
@@ -303,7 +304,6 @@ class AudioService:
                 "duration": info.get("duration"),
             }
 
-        # Case 2: Spotify
         if is_spotify_url(url):
             parsed = parse_spotify_url_type_and_id(url)
             if parsed and parsed[0] in ("album", "playlist"):
@@ -326,7 +326,6 @@ class AudioService:
                 "duration": info.get("duration"),
             }
 
-        # Case 3: Other providers (YouTube, SoundCloud, Bandcamp, etc.)
         flat_info = await asyncio.to_thread(self._extract_flat_info, url)
         entries = flat_info.get("entries")
 
